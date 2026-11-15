@@ -84,6 +84,10 @@ class Settings(BaseSettings):
         default="Cosine",
         description="Distance metric for vector similarity (Cosine, Dot, Euclid)",
     )
+    qdrant_timeout: int = Field(
+        default=30,
+        description="Timeout in seconds for Qdrant operations",
+    )
 
     # --- Embedding & Reranking Models ---
     dense_embedding_model: str = Field(

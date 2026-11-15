@@ -77,7 +77,7 @@ class QdrantHybridIndexer:
                 self.client = QdrantClient(
                     url=self.qdrant_url,
                     api_key=self.qdrant_api_key,
-                    timeout=30.0,
+                    timeout=int(self.settings.qdrant_timeout),
                 )
                 logger.info("Successfully connected to Qdrant server.")
             except Exception as exc:
@@ -141,7 +141,7 @@ class QdrantHybridIndexer:
                 collection_name=self.collection_name,
                 vectors_config={
                     "dense": VectorParams(
-                        size=self.dense_dim,
+                        size=int(self.dense_dim or 768),
                         distance=Distance.COSINE,
                     )
                 },

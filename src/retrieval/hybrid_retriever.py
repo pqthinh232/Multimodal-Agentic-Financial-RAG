@@ -65,7 +65,7 @@ class HybridFinancialRetriever:
                 self.client = QdrantClient(
                     url=self.settings.qdrant_url,
                     api_key=self.settings.qdrant_api_key,
-                    timeout=30.0,
+                    timeout=int(self.settings.qdrant_timeout),
                 )
                 logger.info(f"Retriever connected to Qdrant at {self.settings.qdrant_url}")
             except Exception as exc:
