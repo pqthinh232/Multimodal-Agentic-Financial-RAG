@@ -141,7 +141,7 @@ def test_agent_nodes_and_conditional_routers():
     )
 
     mock_llm = MockFinancialChatLLM()
-    nodes = FinancialAgentNodes(retriever=retriever, llm=mock_llm)
+    nodes = FinancialAgentNodes(retriever=retriever, llm=mock_llm)  # type: ignore[arg-type]
 
     state: AgentState = {
         "question": "Phí rút tiền về ngân hàng MoMo",
@@ -172,7 +172,7 @@ def test_agent_nodes_and_conditional_routers():
     assert decision == "generate_answer"
 
     # Test router rewrite branch when relevant_docs is empty
-    state_empty_docs = dict(state)
+    state_empty_docs: AgentState = dict(state)  # type: ignore[assignment]
     state_empty_docs["relevant_docs"] = []
     state_empty_docs["rewrite_count"] = 0
     assert nodes.decide_to_generate(state_empty_docs) == "rewrite_query"
@@ -224,7 +224,7 @@ def test_compiled_graph_end_to_end():
     )
 
     mock_llm = MockFinancialChatLLM()
-    nodes = FinancialAgentNodes(retriever=retriever, llm=mock_llm)
+    nodes = FinancialAgentNodes(retriever=retriever, llm=mock_llm)  # type: ignore[arg-type]
 
     engine = FinancialAgentEngine(nodes=nodes)
     assert engine.graph is not None
