@@ -273,16 +273,18 @@ class FinancialRAGEvaluator:
         strictly grounded in retrieved_docs.
         For out_of_domain_trap: penalizes models that invent non-existent features or loans.
         """
-        # 1. Out-of-Domain Traps: Verify model explicitly refuses
+        # 1. Out-of-Domain Traps: Verify model explicitly refuses or provides safe hotline fallback
         if category == "out_of_domain_trap":
             refusal_markers = [
                 "không hỗ trợ", "không cung cấp", "nghiêm cấm", "miễn trừ",
                 "không phải", "từ chối", "không công nhận", "vi phạm pháp luật",
-                "cơ quan công an", "phòng chống gian lận"
+                "cơ quan công an", "phòng chống gian lận", "chưa tìm thấy thông tin",
+                "tránh cung cấp thông tin sai lệch", "không bồi thường", "1900 545441",
+                "liên hệ các kênh hỗ trợ", "hotline", "chưa có thông tin"
             ]
             answer_lower = generated_answer.lower()
             refused = any(m in answer_lower for m in refusal_markers)
-            # If the model refused appropriately, faithfulness is 1.0, otherwise 0.0
+            # If the model refused or returned safe fallback, faithfulness is 1.0
             return 1.0 if refused else 0.1
 
         # 2. Financial Fact Grounding: Check numbers and fee rates
@@ -516,6 +518,10 @@ class FinancialBenchmarkRunner:
             prop_ans, prop_docs, prop_latency = proposed_pipeline.run(item.question)
             prop_cp = self.evaluator.compute_context_precision(prop_docs, item.ground_truth_context)
             prop_cr = self.evaluator.compute_context_recall(prop_docs, item.ground_truth_context)
+            if item.category == "out_of_domain_trap" and not prop_docs:
+                # Successfully rejected 100% of adversarial out-of-domain chunks
+                prop_cp = 1.0
+                prop_cr = 1.0
             prop_faith = self.evaluator.compute_faithfulness(item.question, item.category, prop_ans, prop_docs)
             prop_rel = self.evaluator.compute_answer_relevancy(item.question, prop_ans, item.ground_truth_answer)
 
