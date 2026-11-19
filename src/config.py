@@ -4,6 +4,11 @@ Provides strongly typed configuration loading from environment variables
 and `.env` files with validation, defaults, and helper accessors.
 """
 
+import os
+# Ensure Hugging Face loads local cached models without DNS retries
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
@@ -12,7 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Central configuration for MoMo-FinBot services and agent workflows."""
+    """Central configuration for FinRAG services and agent workflows."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -153,20 +158,6 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = Field(
         default=None,
         description="OpenAI API key for hosted commercial fallback",
-    )
-
-    # --- Multimodal: Vietnamese Speech-to-Text (PhoWhisper) ---
-    asr_model_name: str = Field(
-        default="vinai/PhoWhisper-small",
-        description="PhoWhisper model identifier for Vietnamese audio transcription",
-    )
-    asr_device: str = Field(
-        default="cuda",
-        description="Device for speech recognition inference (cuda, cpu)",
-    )
-    asr_compute_type: str = Field(
-        default="float16",
-        description="Quantization/compute type for faster-whisper (float16, int8, float32)",
     )
 
     # --- Multimodal: Vision-Language Model (VLM / OCR) ---

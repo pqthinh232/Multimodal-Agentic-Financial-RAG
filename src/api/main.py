@@ -1,13 +1,20 @@
-"""Production FastAPI backend for MoMo-FinBot multimodal agentic RAG."""
+"""Production FastAPI backend for FinRAG multimodal agentic RAG."""
 
 from __future__ import annotations
 
 import datetime
 import io
 import json
+import sys
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
+
+# Ensure project root is always in sys.path
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import httpx
 import torch
@@ -30,7 +37,6 @@ from src.api.schemas import (
 )
 from src.config import Settings, get_settings
 from src.ingestion.indexer import QdrantHybridIndexer
-from src.multimodal.asr_service import VietnameseASRService
 from src.multimodal.vision_service import FinancialVisionService
 from src.retrieval.hybrid_retriever import HybridFinancialRetriever
 
@@ -122,7 +128,7 @@ def build_agent_trace_steps(final_state: AgentState) -> list[AgentTraceStep]:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """FastAPI lifespan context manager warming up ML models and core engines once at startup."""
-    logger.info("Initializing MoMo-FinBot services and warming up models...")
+    logger.info("Initializing FinRAG services and warming up models...")
     settings = get_settings()
 
     # 1. Warm up Qdrant Indexer
@@ -138,11 +144,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     nodes = FinancialAgentNodes(settings=settings, retriever=retriever)
     agent_engine = FinancialAgentEngine(settings=settings, nodes=nodes)
 
-    # 4. Warm up Vietnamese PhoWhisper ASR
-    logger.info("Warming up Vietnamese ASR Service (PhoWhisper)...")
-    asr_service = VietnameseASRService(settings=settings)
-
-    # 5. Warm up Financial Vision Service
+    # 4. Warm up Financial Vision Service
     logger.info("Initializing Financial Vision Service...")
     vision_service = FinancialVisionService(settings=settings)
 
@@ -151,18 +153,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.indexer = indexer
     app.state.retriever = retriever
     app.state.agent_engine = agent_engine
-    app.state.asr_service = asr_service
     app.state.vision_service = vision_service
 
-    logger.info("MoMo-FinBot services warmed up and ready to serve requests.")
+    logger.info("FinRAG services warmed up and ready to serve requests.")
     yield
-    logger.info("Shutting down MoMo-FinBot services...")
+    logger.info("Shutting down FinRAG services...")
 
 
 # Initialize FastAPI Application
 app = FastAPI(
-    title="MoMo-FinBot: Multimodal Agentic Financial RAG API",
-    description="Production-grade Corrective RAG (CRAG) API for Vietnamese Financial Services and E-Wallets.",
+    title="FinRAG: Multimodal Agentic Financial RAG API",
+    description="Production-grade Corrective RAG (CRAG) API for Vietnamese Financial Services and Digital Banking.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -181,7 +182,7 @@ app.add_middleware(
 async def root() -> dict[str, Any]:
     """Return welcome message and system status overview."""
     return {
-        "service": "MoMo-FinBot Multimodal Agentic Financial RAG API",
+        "service": "FinRAG Multimodal Agentic Financial RAG API",
         "status": "online",
         "version": "1.0.0",
         "docs_url": "/docs",
@@ -240,7 +241,6 @@ async def health_check() -> HealthResponse:
             "indexer": "ready" if getattr(app.state, "indexer", None) else "uninitialized",
             "retriever": "ready" if getattr(app.state, "retriever", None) else "uninitialized",
             "agent_engine": "ready" if getattr(app.state, "agent_engine", None) else "uninitialized",
-            "asr_service": "ready" if getattr(app.state, "asr_service", None) else "uninitialized",
             "vision_service": "ready" if getattr(app.state, "vision_service", None) else "uninitialized",
         },
         timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -304,93 +304,6 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
 
     return ChatResponse(
         answer=final_state.get("generation", ""),
-        transcribed_query=None,
-        extracted_vision_context=None,
-        citations=citations,
-        rewrite_count=final_state.get("rewrite_count", 0),
-        is_grounded=final_state.get("is_grounded", True),
-        metrics=metrics,
-        trace_url=None,
-        trace_steps=trace_steps,
-    )
-
-
-@app.post("/api/v1/voice-chat", response_model=ChatResponse, summary="Voice Financial Chat (ASR + CRAG)", tags=["Agent"])
-async def voice_chat_endpoint(
-    file: UploadFile = File(..., description="Tệp ghi âm giọng nói (WAV, MP3, OGG, WebM)"),
-    session_id: Optional[str] = Form(None, description="Mã phiên hội thoại"),
-) -> ChatResponse:
-    """Accept audio recording, transcribe via PhoWhisper ASR, and execute the CRAG pipeline."""
-    asr: Optional[VietnameseASRService] = getattr(app.state, "asr_service", None)
-    engine: Optional[FinancialAgentEngine] = getattr(app.state, "agent_engine", None)
-
-    if asr is None or engine is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="ASR or Agent Engine service is not initialized.",
-        )
-
-    # 1. Read and transcribe audio bytes
-    audio_bytes = await file.read()
-    if len(audio_bytes) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tệp âm thanh trống (0 bytes). Vui lòng kiểm tra microphone hoặc tệp tải lên.",
-        )
-
-    t0 = time.perf_counter()
-    try:
-        asr_result = asr.transcribe(audio_bytes)
-    except Exception as exc:
-        logger.error(f"ASR transcription failed: {exc}")
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Không thể giải mã hoặc nhận diện âm thanh: {exc}",
-        ) from exc
-
-    transcribed_query = asr_result.get("text", "").strip()
-    if not transcribed_query:
-        return ChatResponse(
-            answer="Hệ thống không phát hiện thấy giọng nói hoặc câu hỏi trong đoạn ghi âm của quý khách. "
-            "Quý khách vui lòng thử lại với âm lượng to và rõ ràng hơn.",
-            transcribed_query="",
-            extracted_vision_context=None,
-            citations=[],
-            rewrite_count=0,
-            is_grounded=True,
-            metrics={
-                "audio_duration_sec": asr_result.get("audio_duration_sec", 0.0),
-                "asr_inference_time_sec": asr_result.get("inference_time_sec", 0.0),
-                "rtf": asr_result.get("rtf", 0.0),
-            },
-            trace_url=None,
-            trace_steps=[],
-        )
-
-    # 2. Execute CRAG state graph using transcribed text
-    final_state: AgentState = engine.run(
-        question=transcribed_query,
-        session_id=session_id,
-    )
-    total_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
-
-    citations = extract_citations_from_docs(final_state.get("relevant_docs", []))
-    trace_steps = build_agent_trace_steps(final_state)
-
-    # Merge ASR performance metrics with RAG metrics
-    metrics = dict(final_state.get("metrics") or {})
-    metrics.update(
-        {
-            "audio_duration_sec": asr_result.get("audio_duration_sec", 0.0),
-            "asr_inference_time_sec": asr_result.get("inference_time_sec", 0.0),
-            "rtf": asr_result.get("rtf", 0.0),
-            "total_api_latency_ms": total_latency_ms,
-        }
-    )
-
-    return ChatResponse(
-        answer=final_state.get("generation", ""),
-        transcribed_query=transcribed_query,
         extracted_vision_context=None,
         citations=citations,
         rewrite_count=final_state.get("rewrite_count", 0),
@@ -404,18 +317,16 @@ async def voice_chat_endpoint(
 @app.post(
     "/api/v1/multimodal-chat",
     response_model=ChatResponse,
-    summary="Multimodal Chat (Image/Receipt + Text/Audio + CRAG)",
+    summary="Multimodal Chat (Image/Receipt + Text + CRAG)",
     tags=["Agent"],
 )
 async def multimodal_chat_endpoint(
     image: UploadFile = File(..., description="Ảnh chụp màn hình lỗi giao dịch, biên lai chuyển khoản hoặc bảng phí"),
     query: Optional[str] = Form(None, description="Câu hỏi văn bản của người dùng (tùy chọn)"),
-    audio: Optional[UploadFile] = File(None, description="Tệp âm thanh câu hỏi của người dùng (tùy chọn)"),
     session_id: Optional[str] = Form(None, description="Mã phiên hội thoại"),
 ) -> ChatResponse:
     """Analyze transaction screenshot via VLM/OCR and answer customer support inquiries grounded in policy docs."""
     vision: Optional[FinancialVisionService] = getattr(app.state, "vision_service", None)
-    asr: Optional[VietnameseASRService] = getattr(app.state, "asr_service", None)
     engine: Optional[FinancialAgentEngine] = getattr(app.state, "agent_engine", None)
 
     if vision is None or engine is None:
@@ -437,25 +348,9 @@ async def multimodal_chat_endpoint(
     receipt_info = vision.analyze_image(image_bytes)
     image_context = vision.format_as_image_context(receipt_info)
 
-    # 2. Determine User Question (from Audio or Text or Default)
-    transcribed_query: Optional[str] = None
-    asr_metrics: dict[str, Any] = {}
-
-    if audio is not None and asr is not None:
-        audio_bytes = await audio.read()
-        if len(audio_bytes) > 0:
-            asr_res = asr.transcribe(audio_bytes)
-            transcribed_query = asr_res.get("text", "").strip()
-            asr_metrics = {
-                "audio_duration_sec": asr_res.get("audio_duration_sec", 0.0),
-                "asr_inference_time_sec": asr_res.get("inference_time_sec", 0.0),
-                "rtf": asr_res.get("rtf", 0.0),
-            }
-
-    # Priority: explicit text query > transcribed audio query > default query
+    # 2. Determine User Question (from explicit text query or default)
     effective_question = (
         query
-        or transcribed_query
         or "Kiểm tra và giải thích chi tiết trạng thái giao dịch trong hình ảnh/hóa đơn này."
     )
 
@@ -471,12 +366,10 @@ async def multimodal_chat_endpoint(
     trace_steps = build_agent_trace_steps(final_state)
 
     metrics = dict(final_state.get("metrics") or {})
-    metrics.update(asr_metrics)
     metrics["total_api_latency_ms"] = total_latency_ms
 
     return ChatResponse(
         answer=final_state.get("generation", ""),
-        transcribed_query=transcribed_query,
         extracted_vision_context=receipt_info.model_dump(),
         citations=citations,
         rewrite_count=final_state.get("rewrite_count", 0),

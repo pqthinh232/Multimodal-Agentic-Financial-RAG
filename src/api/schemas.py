@@ -74,10 +74,6 @@ class ChatResponse(BaseModel):
         ...,
         description="Câu trả lời tài chính hoàn chỉnh kèm trích dẫn nguồn chuẩn xác",
     )
-    transcribed_query: Optional[str] = Field(
-        default=None,
-        description="Văn bản tiếng Việt sau khi nhận diện từ giọng nói (đối với voice-chat)",
-    )
     extracted_vision_context: Optional[dict[str, Any]] = Field(
         default=None,
         description="Dữ liệu trích xuất từ hóa đơn hoặc ảnh chụp giao dịch (đối với multimodal-chat)",
@@ -96,7 +92,7 @@ class ChatResponse(BaseModel):
     )
     metrics: dict[str, Any] = Field(
         default_factory=dict,
-        description="Các chỉ số độ trễ và hiệu năng (retrieval_ms, rerank_ms, generation_ms, rtf)",
+        description="Các chỉ số độ trễ và hiệu năng (retrieval_ms, rerank_ms, generation_ms)",
     )
     trace_url: Optional[str] = Field(
         default=None,

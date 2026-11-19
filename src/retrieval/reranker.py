@@ -63,22 +63,21 @@ class CrossEncoderReranker:
                 device=self.device,
                 model_kwargs=model_kwargs,
                 trust_remote_code=True,
+                local_files_only=True,
             )
-            logger.info("Cross-Encoder reranker model loaded successfully.")
-        except Exception as exc:
-            logger.warning(f"Standard model download/check failed ({exc}). Retrying with local_files_only=True...")
+            logger.info("Cross-Encoder reranker model loaded instantly from local cache.")
+        except Exception:
             try:
                 self.model = CrossEncoder(
                     model_name_or_path=self.model_name,
                     device=self.device,
                     model_kwargs=model_kwargs,
                     trust_remote_code=True,
-                    local_files_only=True,
                 )
-                logger.info("Cross-Encoder reranker loaded successfully from local cache.")
-            except Exception as cache_exc:
+                logger.info("Cross-Encoder reranker model loaded successfully.")
+            except Exception as exc:
                 logger.error(
-                    f"Failed to load CrossEncoder with device='{self.device}', falling back to CPU: {cache_exc}"
+                    f"Failed to load CrossEncoder with device='{self.device}', falling back to CPU: {exc}"
                 )
                 self.device = "cpu"
                 self.use_fp16 = False

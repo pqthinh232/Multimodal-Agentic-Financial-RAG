@@ -12,7 +12,6 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
-import soundfile as sf
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
@@ -43,15 +42,6 @@ from src.multimodal.vision_service import FinancialReceiptInfo
 # ==============================================================================
 # Synthetic Test Helpers
 # ==============================================================================
-
-def create_synthetic_wav_bytes(duration_sec: float = 1.0, sampling_rate: int = 16000) -> bytes:
-    """Generate in-memory synthetic PCM WAV audio bytes."""
-    t = np.linspace(0, duration_sec, int(sampling_rate * duration_sec), endpoint=False, dtype=np.float32)
-    audio_data = 0.2 * np.sin(2 * np.pi * 440.0 * t)
-    buf = io.BytesIO()
-    sf.write(buf, audio_data, sampling_rate, format="WAV", subtype="FLOAT")
-    return buf.getvalue()
-
 
 def create_synthetic_image_bytes() -> bytes:
     """Generate in-memory synthetic receipt screenshot image."""
@@ -173,7 +163,7 @@ def test_root_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "online"
-    assert "MoMo-FinBot" in data["service"]
+    assert "FinRAG" in data["service"]
     assert data["version"] == "1.0.0"
     print("PASS: test_root_endpoint")
 
@@ -188,7 +178,6 @@ def test_health_endpoint():
     app.state.indexer = mock_indexer
     app.state.retriever = MagicMock()
     app.state.agent_engine = MagicMock()
-    app.state.asr_service = MagicMock()
     app.state.vision_service = MagicMock()
 
     client = TestClient(app)
@@ -318,93 +307,7 @@ def test_chat_endpoint_validation_error():
 
 
 # ==============================================================================
-# 5. Voice Chat Endpoint Tests (PhoWhisper ASR + CRAG)
-# ==============================================================================
-
-def test_voice_chat_endpoint_success():
-    """Verify POST /api/v1/voice-chat transcribes audio and executes CRAG."""
-    mock_asr = MagicMock()
-    mock_asr.transcribe.return_value = {
-        "text": "Hạn mức chuyển tiền tối đa là bao nhiêu?",
-        "audio_duration_sec": 2.5,
-        "inference_time_sec": 0.25,
-        "rtf": 0.1,
-    }
-
-    mock_engine = MagicMock()
-    mock_state = create_mock_agent_state(
-        question="Hạn mức chuyển tiền tối đa là bao nhiêu?",
-        answer="Hạn mức chuyển tiền tối đa là 500.000.000 VNĐ/ngày sau khi xác thực sinh trắc học.",
-    )
-    mock_engine.run.return_value = mock_state
-
-    app.state.asr_service = mock_asr
-    app.state.agent_engine = mock_engine
-
-    client = TestClient(app)
-    wav_bytes = create_synthetic_wav_bytes(duration_sec=1.5)
-
-    files = {"file": ("recording.wav", wav_bytes, "audio/wav")}
-    data = {"session_id": "voice-sess-1"}
-    response = client.post("/api/v1/voice-chat", files=files, data=data)
-
-    assert response.status_code == 200
-    resp_data = response.json()
-    assert resp_data["transcribed_query"] == "Hạn mức chuyển tiền tối đa là bao nhiêu?"
-    assert "500.000.000 VNĐ" in resp_data["answer"]
-    assert resp_data["metrics"]["audio_duration_sec"] == 2.5
-    assert resp_data["metrics"]["rtf"] == 0.1
-    assert "total_api_latency_ms" in resp_data["metrics"]
-
-    mock_asr.transcribe.assert_called_once()
-    mock_engine.run.assert_called_once_with(
-        question="Hạn mức chuyển tiền tối đa là bao nhiêu?",
-        session_id="voice-sess-1",
-    )
-    print("PASS: test_voice_chat_endpoint_success")
-
-
-def test_voice_chat_empty_file_error():
-    """Verify POST /api/v1/voice-chat rejects empty audio file with HTTP 400."""
-    app.state.asr_service = MagicMock()
-    app.state.agent_engine = MagicMock()
-    client = TestClient(app)
-
-    files = {"file": ("empty.wav", b"", "audio/wav")}
-    response = client.post("/api/v1/voice-chat", files=files)
-    assert response.status_code == 400
-    assert "trống" in response.json()["detail"]
-    print("PASS: test_voice_chat_empty_file_error")
-
-
-def test_voice_chat_silence_handling():
-    """Verify POST /api/v1/voice-chat politely asks user to repeat when silence is transcribed."""
-    mock_asr = MagicMock()
-    mock_asr.transcribe.return_value = {
-        "text": "",
-        "audio_duration_sec": 1.0,
-        "inference_time_sec": 0.1,
-        "rtf": 0.1,
-    }
-
-    app.state.asr_service = mock_asr
-    app.state.agent_engine = MagicMock()
-
-    client = TestClient(app)
-    wav_bytes = create_synthetic_wav_bytes(duration_sec=0.5)
-
-    files = {"file": ("silence.wav", wav_bytes, "audio/wav")}
-    response = client.post("/api/v1/voice-chat", files=files)
-
-    assert response.status_code == 200
-    resp_data = response.json()
-    assert "không phát hiện thấy giọng nói" in resp_data["answer"]
-    assert resp_data["transcribed_query"] == ""
-    print("PASS: test_voice_chat_silence_handling")
-
-
-# ==============================================================================
-# 6. Multimodal Chat Endpoint Tests (Vision + Audio/Text + CRAG)
+# 5. Multimodal Chat Endpoint Tests (Vision + Text + CRAG)
 # ==============================================================================
 
 def test_multimodal_chat_endpoint_with_image_and_text():
@@ -433,7 +336,6 @@ def test_multimodal_chat_endpoint_with_image_and_text():
 
     app.state.vision_service = mock_vision
     app.state.agent_engine = mock_engine
-    app.state.asr_service = MagicMock()
 
     client = TestClient(app)
     img_bytes = create_synthetic_image_bytes()
@@ -456,57 +358,6 @@ def test_multimodal_chat_endpoint_with_image_and_text():
         session_id="multi-sess-1",
     )
     print("PASS: test_multimodal_chat_endpoint_with_image_and_text")
-
-
-def test_multimodal_chat_endpoint_with_image_and_audio():
-    """Verify POST /api/v1/multimodal-chat accepts both image and audio query."""
-    mock_vision = MagicMock()
-    receipt_info = FinancialReceiptInfo(
-        transaction_id="FT999",
-        amount="500.000 VND",
-        status="Thành công",
-        error_code=None,
-        raw_text_summary="Giao dịch thành công",
-        extraction_source="heuristic",
-    )
-    mock_vision.analyze_image.return_value = receipt_info
-    mock_vision.format_as_image_context.return_value = "[THÔNG TIN BIÊN LAI]\n- Mã GD: FT999"
-
-    mock_asr = MagicMock()
-    mock_asr.transcribe.return_value = {
-        "text": "Kiểm tra biên lai này giúp tôi",
-        "audio_duration_sec": 2.0,
-        "inference_time_sec": 0.2,
-        "rtf": 0.1,
-    }
-
-    mock_engine = MagicMock()
-    mock_state = create_mock_agent_state(
-        question="Kiểm tra biên lai này giúp tôi",
-        answer="Biên lai FT999 đã chuyển tiền thành công 500.000 VND.",
-    )
-    mock_engine.run.return_value = mock_state
-
-    app.state.vision_service = mock_vision
-    app.state.asr_service = mock_asr
-    app.state.agent_engine = mock_engine
-
-    client = TestClient(app)
-    img_bytes = create_synthetic_image_bytes()
-    wav_bytes = create_synthetic_wav_bytes(duration_sec=2.0)
-
-    files = {
-        "image": ("receipt.png", img_bytes, "image/png"),
-        "audio": ("voice_prompt.wav", wav_bytes, "audio/wav"),
-    }
-    response = client.post("/api/v1/multimodal-chat", files=files)
-
-    assert response.status_code == 200
-    resp_data = response.json()
-    assert resp_data["transcribed_query"] == "Kiểm tra biên lai này giúp tôi"
-    assert resp_data["extracted_vision_context"]["transaction_id"] == "FT999"
-    assert resp_data["metrics"]["audio_duration_sec"] == 2.0
-    print("PASS: test_multimodal_chat_endpoint_with_image_and_audio")
 
 
 def test_multimodal_chat_empty_image_error():
@@ -569,7 +420,7 @@ def test_chat_stream_endpoint():
 
 
 # ==============================================================================
-# 8. Uninitialized Service Error Handling Tests
+# 7. Uninitialized Service Error Handling Tests
 # ==============================================================================
 
 def test_uninitialized_services_return_503():
@@ -577,7 +428,6 @@ def test_uninitialized_services_return_503():
     # Clear app.state
     app.state.agent_engine = None
     app.state.indexer = None
-    app.state.asr_service = None
     app.state.vision_service = None
 
     client = TestClient(app)
@@ -588,11 +438,6 @@ def test_uninitialized_services_return_503():
 
     # Chat 503
     r = client.post("/api/v1/chat", json={"query": "Kiểm tra"})
-    assert r.status_code == 503
-
-    # Voice Chat 503
-    wav_bytes = create_synthetic_wav_bytes(0.5)
-    r = client.post("/api/v1/voice-chat", files={"file": ("test.wav", wav_bytes, "audio/wav")})
     assert r.status_code == 503
 
     # Multimodal Chat 503
@@ -620,15 +465,11 @@ if __name__ == "__main__":
     test_ingest_endpoint_failure_handling()
     test_chat_endpoint_success()
     test_chat_endpoint_validation_error()
-    test_voice_chat_endpoint_success()
-    test_voice_chat_empty_file_error()
-    test_voice_chat_silence_handling()
     test_multimodal_chat_endpoint_with_image_and_text()
-    test_multimodal_chat_endpoint_with_image_and_audio()
     test_multimodal_chat_empty_image_error()
     test_chat_stream_endpoint()
     test_uninitialized_services_return_503()
 
     print("=" * 70)
-    print("ALL PHASE 4 FASTAPI BACKEND TESTS PASSED SUCCESSFULLY! (16/16)")
+    print("ALL PHASE 4 FASTAPI BACKEND TESTS PASSED SUCCESSFULLY! (12/12)")
     print("=" * 70)

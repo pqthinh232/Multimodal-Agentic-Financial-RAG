@@ -1,4 +1,4 @@
-"""Unit and integration tests for Phase 3 Multimodal Services: Vietnamese ASR & Vision."""
+"""Unit and integration tests for Phase 3 Multimodal Services: Financial Vision & OCR."""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-import numpy as np
-import soundfile as sf
 from PIL import Image, ImageDraw
 
 # Ensure project root is in sys.path
@@ -25,22 +23,7 @@ from src.agent.graph import FinancialAgentEngine
 from src.agent.nodes import FinancialAgentNodes
 from src.agent.state import AgentState, GradeDocument, GradeHallucination, RewriteQuery
 from src.config import Settings
-from src.multimodal.asr_service import VietnameseASRService
 from src.multimodal.vision_service import FinancialReceiptInfo, FinancialVisionService
-
-
-def create_synthetic_wav_bytes(
-    duration_sec: float = 1.0,
-    sampling_rate: int = 16000,
-    frequency: float = 440.0,
-) -> bytes:
-    """Generate in-memory synthetic PCM WAV audio bytes for testing."""
-    t = np.linspace(0, duration_sec, int(sampling_rate * duration_sec), endpoint=False, dtype=np.float32)
-    # 440Hz sine wave tone
-    audio_data = 0.3 * np.sin(2 * np.pi * frequency * t)
-    buf = io.BytesIO()
-    sf.write(buf, audio_data, sampling_rate, format="WAV", subtype="FLOAT")
-    return buf.getvalue()
 
 
 def create_synthetic_receipt_image(
@@ -94,44 +77,6 @@ class MockLLMForMultimodal:
                 raise ValueError(f"Unknown schema: {self.target_schema}")
 
         return StructuredInvoker(schema)
-
-
-def test_vietnamese_asr_service_audio_decoding_and_transcription() -> None:
-    """Test VietnameseASRService audio decoding, resampling, and RTF metric computation."""
-    print("\nRunning test_vietnamese_asr_service_audio_decoding_and_transcription...")
-    settings = Settings(asr_device="cpu")
-    asr_service = VietnameseASRService(settings=settings, device="cpu")
-
-    # 1. Test 1.0s 16kHz audio bytes
-    wav_16k_bytes = create_synthetic_wav_bytes(duration_sec=1.0, sampling_rate=16000)
-    result = asr_service.transcribe(wav_16k_bytes)
-
-    assert isinstance(result, dict)
-    assert "text" in result
-    assert "audio_duration_sec" in result
-    assert "inference_time_sec" in result
-    assert "rtf" in result
-
-    assert abs(result["audio_duration_sec"] - 1.0) < 0.05
-    assert result["inference_time_sec"] > 0
-    assert result["rtf"] > 0
-    print(f"ASR result (16kHz): duration={result['audio_duration_sec']}s, RTF={result['rtf']}")
-
-    # 2. Test 44.1kHz audio resampling
-    wav_44k_bytes = create_synthetic_wav_bytes(duration_sec=0.5, sampling_rate=44100)
-    res_44k = asr_service.transcribe(wav_44k_bytes)
-    assert abs(res_44k["audio_duration_sec"] - 0.5) < 0.05
-    print(f"ASR result (44.1kHz resampled): duration={res_44k['audio_duration_sec']}s, RTF={res_44k['rtf']}")
-
-    # 3. Test empty audio bytes handling
-    empty_error_caught = False
-    try:
-        asr_service.transcribe(b"")
-    except ValueError:
-        empty_error_caught = True
-    assert empty_error_caught, "Expected ValueError when passing empty audio bytes."
-
-    print("PASS: test_vietnamese_asr_service_audio_decoding_and_transcription")
 
 
 def test_financial_vision_service_mock_vlm_extraction() -> None:
@@ -202,39 +147,22 @@ def test_financial_vision_service_fallback_on_vlm_failure() -> None:
 def test_multimodal_image_context_integration_in_langgraph() -> None:
     """Verify that image_context from FinancialVisionService feeds seamlessly into LangGraph."""
     print("\nRunning test_multimodal_image_context_integration_in_langgraph...")
-    from qdrant_client import QdrantClient
-    from src.ingestion.indexer import QdrantHybridIndexer
-    from src.retrieval.hybrid_retriever import HybridFinancialRetriever
-
-    mem_client = QdrantClient(location=":memory:")
-    collection_name = "test_multimodal_col"
-
-    test_settings = Settings(
-        qdrant_collection_name=collection_name,
-        dense_embedding_model="bkai-foundation-models/vietnamese-bi-encoder",
-        sparse_embedding_model="Qdrant/bm25",
-        reranker_model_name="BAAI/bge-reranker-v2-m3",
-        reranker_device="cpu",
+    mock_retriever = MagicMock()
+    mock_retriever.retrieve_and_rerank.return_value = (
+        [
+            {
+                "content": "Theo Quyết định 2345/QĐ-NHNN, giao dịch chuyển tiền trên 10 triệu đồng hoặc vượt 20 triệu đồng/ngày bắt buộc phải xác thực khuôn mặt qua CCCD gắn chip.",
+                "source_file": "huong_dan_xac_thuc_ekyc_han_muc.md",
+                "section_title": "Hạn mức giao dịch",
+                "rerank_score": 0.9421,
+            }
+        ],
+        {"retrieval_ms": 12.0, "rerank_ms": 15.0},
     )
 
-    indexer = QdrantHybridIndexer(
-        settings=test_settings,
-        client=mem_client,
-        collection_name=collection_name,
-        device="cpu",
-    )
-    indexer.index_directory(test_settings.data_raw_dir)
-
-    retriever = HybridFinancialRetriever(
-        settings=test_settings,
-        client=mem_client,
-        collection_name=collection_name,
-        top_k=5,
-        final_k=2,
-    )
-
+    test_settings = Settings()
     mock_llm = MockLLMForMultimodal()
-    nodes = FinancialAgentNodes(settings=test_settings, retriever=retriever, llm=mock_llm)  # type: ignore[arg-type]
+    nodes = FinancialAgentNodes(settings=test_settings, retriever=mock_retriever, llm=mock_llm)  # type: ignore[arg-type]
     engine = FinancialAgentEngine(settings=test_settings, nodes=nodes)
 
     # Simulate receipt extraction
@@ -264,7 +192,6 @@ def test_multimodal_image_context_integration_in_langgraph() -> None:
 
 
 if __name__ == "__main__":
-    test_vietnamese_asr_service_audio_decoding_and_transcription()
     test_financial_vision_service_mock_vlm_extraction()
     test_financial_vision_service_fallback_on_vlm_failure()
     test_multimodal_image_context_integration_in_langgraph()

@@ -1,4 +1,4 @@
-# 💳 MoMo-FinBot: Multimodal Agentic Corrective RAG (CRAG) for Vietnamese Financial Services
+# 🏛️ FinRAG: Multimodal Agentic Corrective RAG (CRAG) for Vietnamese Financial & Banking Services
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
@@ -9,9 +9,9 @@
 [![Ragas](https://img.shields.io/badge/Ragas-Evaluation_Suite-0284C7.svg)](https://github.com/explodinggradients/ragas)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **MoMo-FinBot** is an enterprise-grade, portfolio-ready Artificial Intelligence system engineered to solve complex customer inquiries, fee calculations, and transaction disputes for Vietnamese digital banking and e-wallet platforms (MoMo, ZaloPay, Viettel Money).
+> **FinRAG** is an enterprise-grade, portfolio-ready Artificial Intelligence system engineered to solve complex customer inquiries, fee calculations, transaction limit verifications (State Bank of Vietnam Decision 2345/QĐ-NHNN), and transaction dispute resolutions for Vietnamese digital banking and financial platforms.
 >
-> It combines **Multimodal Input Processing (PhoWhisper ASR & VLM Receipt OCR)**, **Hybrid Dense-Sparse Reciprocal Rank Fusion (RRF)** in Qdrant, **Calibrated Cross-Encoder Reranking**, and a deterministic **LangGraph Corrective RAG (CRAG) State Machine** with self-corrective query rewriting and Self-RAG hallucination auditing.
+> It combines **Multimodal Receipt/Invoice OCR Analysis**, **Hybrid Dense-Sparse Reciprocal Rank Fusion (RRF)** in Qdrant, **Calibrated Cross-Encoder Reranking**, and a deterministic **LangGraph Corrective RAG (CRAG) State Machine** with self-corrective query rewriting and Self-RAG hallucination auditing.
 
 ---
 
@@ -19,12 +19,12 @@
 
 ### Why Traditional Naive RAG Fails in Vietnamese Financial Services
 
-| Failure Mode in Naive RAG | Practical Financial Impact | How MoMo-FinBot Solves It |
+| Failure Mode in Naive RAG | Practical Financial Impact | How FinRAG Solves It |
 | :--- | :--- | :--- |
 | **Arithmetic Blindness on Fee Tables** | Dense vector embeddings lose spatial row-column semantics, frequently mixing up fee percentages (`0.22%` vs `0.33%`) or tier thresholds (`30.000.000 VNĐ`). | **Markdown Table-Aware Chunking** preserving atomic rows + **Hybrid RRF** combining sparse BM25 keyword matching with dense embeddings. |
 | **Colloquial Query Mismatch** | Customers ask questions using informal Vietnamese slang (*"bắn tiền"*, *"chuyển nhầm ví"*, *"lên tier"*) that semantic search fails to match against formal legal terms (*"quy trình tra soát khiếu nại"*, *"Quyết định 2345/QĐ-NHNN"*). | **LangGraph Query Rewriter Node** powered by structured schema reformulation into formal banking vocabulary. |
 | **Regulatory Hallucination Risk** | Under State Bank of Vietnam regulations (Decision 2345/QĐ-NHNN & Circular 23), answering with fabricated fees or unauthorized loans incurs severe regulatory and financial liability. | **Self-RAG Hallucination Auditor** auditing every numerical claim against retrieved chunks; safely redirects to official Hotline (`1900 545441`) on adversarial traps. |
-| **Multimodal Blindspots** | Over 60% of mobile support inquiries include transaction error screenshots, eKYC failure photos, or voice notes recorded on the go. | **PhoWhisper ASR Service** (with Real-Time Factor tracking) + **VLM/OCR Receipt Extractor** parsing structured JSON transaction contexts. |
+| **Transaction Evidence Blindspots** | Customers upload transaction error screenshots, eKYC failure photos, or disputed payment receipts rather than typing long error descriptions. | **Financial Vision Service** extracting structured JSON transaction details (`transaction_id`, `amount`, `error_code`, `status`) to ground the agent workflow. |
 
 ---
 
@@ -33,12 +33,10 @@
 ```mermaid
 flowchart TD
     subgraph INGESTION ["1. MULTIMODAL INGESTION LAYER"]
-        A1["🎤 Voice Input (WAV/MP3)"] --> B1["VietnameseASRService\n(PhoWhisper-small + RTF)"]
-        A2["📸 Receipt / Error Screenshot"] --> B2["FinancialVisionService\n(VLM / OCR Heuristics)"]
-        A3["💬 Text Inquiry"] --> B3["Raw Text Query"]
+        A1["📸 Receipt / Transaction Screenshot"] --> B1["FinancialVisionService\n(VLM / OCR Heuristics)"]
+        A2["💬 Financial Text Inquiry"] --> B2["Raw Text Query"]
         B1 --> C["Unified Multimodal Context\n(Question + Image Context)"]
         B2 --> C
-        B3 --> C
     end
 
     subgraph RETRIEVAL ["2. HYBRID RETRIEVAL & RERANKING"]
@@ -55,58 +53,52 @@ flowchart TD
         H --> I{"Are Chunks Relevant?"}
         I -- "No (Irrelevant/Colloquial)" --> J["Node: rewrite_query\n(Financial Query Rewriter)"]
         J -- "Retry <= 2" --> D
-        J -- "Max Retries Exceeded" --> K["Node: fallback_response\n(Official Hotline 1900 545441)"]
+        J -- "Max Retries Exceeded" --> K["Node: fallback_response\n(Official Bank Hotline 1900 545441)"]
         I -- "Yes (Policy Verified)" --> L["Node: generate_answer\n(Grounded Vietnamese Generator)"]
         L --> M["Node: check_hallucination\n(Self-RAG Fact & Fee Auditor)"]
-        M --> N{"Grounded & Faithful?"}
-        N -- "Hallucinated Claims" --> L
-        N -- "100% Faithful" --> O["Final Verified Response\n+ Structured Citations"]
+        M --> N{"Is Grounded?"}
+        N -- "No (Ungrounded Claims)" --> J
+        N -- "Yes (100% Verified)" --> O["Grounded Financial Response\n+ Exact Policy Citations"]
     end
 
-    subgraph SERVING ["4. SERVING & INTERFACE LAYER"]
-        O --> P["FastAPI Backend\n(REST & SSE Streaming)"]
-        P --> Q["Streamlit Interactive UI\n(Agent Trace & Telemetry)"]
-        P --> R["Langfuse Observability\n(Traces, Tokens & Latency)"]
+    subgraph OBSERVABILITY ["4. TELEMETRY & METRICS"]
+        O --> P["Langfuse Distributed Tracing"]
+        O --> Q["Streamlit Telemetry Inspector\n(RRF, Rerank, E2E Latency)"]
     end
 ```
 
 ---
 
-## 🔬 Core Technical Pillars
+## ⚙️ Key Technical Highlights Mapped to Production AI Engineering
 
-### 1. Document Ingestion with Markdown Table Preservation (`src/ingestion/chunker.py`)
-- Standard text splitters fracture financial markdown tables mid-row, destroying header-to-value associations.
-- `VietnameseDocumentChunker` utilizes `MarkdownHeaderTextSplitter` combined with a specialized table-aware `RecursiveCharacterTextSplitter`. Table rows are treated as atomic semantic units, ensuring fee schedules and transaction limits are never split across chunks.
-- Every chunk is enriched with structured metadata: `doc_id`, `source_file`, `section_title`, `chunk_index`, and `char_count`.
+### 1. Hybrid Search with Reciprocal Rank Fusion (RRF) (`src/retrieval/`)
+- Integrates dense semantic retrieval (`bkai-foundation-models/vietnamese-bi-encoder` / `BAAI/bge-m3`) with sparse lexical matching (`Qdrant/bm25`).
+- Uses Qdrant native Prefetch queries with reciprocal rank score fusion ($k = 60$):
+  $$\text{RRF}(d) = \sum_{m \in \{\text{dense}, \text{sparse}\}} \frac{1}{k + \text{rank}_m(d)}$$
+- Prevents false-negative drops on alphanumeric codes (`ERR_LIMIT_2345`, `NAP_THE_01`, `0.22%`).
 
-### 2. Hybrid Retrieval with Reciprocal Rank Fusion (`src/retrieval/hybrid_retriever.py`)
-- Integrates dense semantic embeddings (`bkai-foundation-models/vietnamese-bi-encoder`, 768 dimensions) with sparse BM25 lexical embeddings (`Qdrant/bm25`).
-- Executes Qdrant `Prefetch` for both representations and fuses rankings via **Reciprocal Rank Fusion (RRF)**:
-  $$\text{RRF\_Score}(d) = \sum_{m \in \{\text{dense}, \text{sparse}\}} \frac{1}{60 + r_m(d)}$$
-- Retrieves 15 candidate chunks balancing keyword specificity (e.g., account tiers, error codes) and semantic intent.
-
-### 3. Calibrated Cross-Encoder Reranking (`src/retrieval/reranker.py`)
-- Employs `BAAI/bge-reranker-v2-m3` with FP16 acceleration on CUDA and automatic CPU fallback.
-- Computes query-document cross-attention and normalizes raw logits via a calibrated sigmoid transformation:
+### 2. Cross-Encoder Reranking (`src/retrieval/reranker.py`)
+- Employs `BAAI/bge-reranker-v2-m3` for high-precision query-chunk scoring.
+- Computes query-document cross-attention and normalizes raw logits via calibrated sigmoid transformation:
   $$\text{Score}_{\text{sigmoid}} = \frac{1}{1 + e^{-\text{logit}}}$$
-- Sorts candidates and returns the top 4 chunks with execution latency tracked in milliseconds.
+- Sorts candidates and returns top-ranked chunks with execution latency tracked in milliseconds.
+- Includes a Fast Mode toggle for sub-second responses when CPU reranking is skipped.
 
-### 4. LangGraph Corrective RAG (CRAG) State Machine (`src/agent/`)
+### 3. LangGraph Corrective RAG (CRAG) State Machine (`src/agent/`)
 - Implements a self-corrective state machine over `AgentState(TypedDict)`:
   - **`retrieve_node`**: Fetches hybrid candidates and records RRF & Cross-Encoder latencies.
   - **`grade_documents_node`**: Evaluates chunks against structured `GradeDocument` Pydantic schemas. Rejects off-topic chunks and adversarial traps.
   - **`rewrite_query_node`**: Expands ambiguous or colloquial Vietnamese slang into domain-specific financial terminology.
   - **`generate_answer_node`**: Generates grounded responses with mandatory `[Nguồn: <tên_file> - <tiêu_đề_mục>]` citations.
-  - **`check_hallucination_node`**: Runs `GradeHallucination` auditing every numerical fee and limit. Triggers feedback regeneration if ungrounded.
+  - **`check_hallucination_node`**: Runs `GradeHallucination` auditing every numerical fee and limit.
   - **`fallback_response_node`**: Safely routes unanswerable or illegal queries to customer service hotlines (`1900 545441`).
 
-### 5. Multimodal Voice & Vision Ingestion (`src/multimodal/`)
-- **Vietnamese Speech-to-Text (`asr_service.py`)**: Wraps `vinai/PhoWhisper-small` with in-memory audio decoding via `soundfile`, auto-resampling to 16kHz mono. Measures Real-Time Factor (RTF = $\frac{\text{Inference Time}}{\text{Audio Duration}}$).
+### 4. Multimodal Financial Vision Ingestion (`src/multimodal/`)
 - **Financial Vision Service (`vision_service.py`)**: Extracts structured transaction data (`transaction_id`, `amount`, `timestamp`, `status`, `error_code`, `raw_text_summary`) using OpenAI-compatible Vision-Language Model endpoints (`Qwen2-VL-7B-Instruct`) with graceful OCR fallback.
 
-### 6. Production FastAPI Backend (`src/api/`)
+### 5. Production FastAPI Backend (`src/api/`)
 - Lifespan context manager warming up ML models, vector database connections, and LangGraph engines once at startup.
-- Full endpoint suite: `GET /health`, `POST /api/v1/ingest`, `POST /api/v1/chat`, `POST /api/v1/voice-chat`, `POST /api/v1/multimodal-chat`, and native Server-Sent Events (SSE) streaming at `POST /api/v1/chat/stream`.
+- Full endpoint suite: `GET /health`, `POST /api/v1/ingest`, `POST /api/v1/chat`, `POST /api/v1/multimodal-chat`, and native Server-Sent Events (SSE) streaming at `POST /api/v1/chat/stream`.
 
 ---
 
@@ -132,13 +124,13 @@ Evaluated across the canonical **20 Vietnamese Financial QA Dataset** (`data/eva
 Launch the full-featured dashboard with 3 dedicated workspaces:
 
 ```bash
-streamlit run ui/app.py
+python -m streamlit run ui/app.py
 ```
 
 ### Dashboard Workspaces:
 1. **AI Financial Side-kick**:
-   - Supports text inquiries, microphone voice recording (`st.audio_input`), and receipt screenshot upload.
-   - Expandable **"Agent Reasoning & Telemetry"** showing ASR transcription, query rewrite history, Cross-Encoder rerank score bars, Self-RAG verification badges, and millisecond latency breakdowns.
+   - Supports text inquiries and receipt/invoice screenshot uploads.
+   - Expandable **"Agent Reasoning & Telemetry"** showing query rewrite history, Cross-Encoder rerank score bars, Self-RAG verification badges, and millisecond latency breakdowns.
 2. **Knowledge Base Explorer**:
    - Browse indexed Vietnamese financial policies.
    - Interactive search sandbox comparing **Hybrid RRF Search vs. Dense-only Search** side-by-side.
@@ -151,7 +143,7 @@ streamlit run ui/app.py
 
 ### Prerequisites
 - Python 3.12+ (or Docker & Docker Compose)
-- (Optional) NVIDIA GPU with CUDA 12.1+ for local vLLM serving and FP16 inference
+- (Optional) NVIDIA GPU with CUDA 12.1+ for local vLLM serving
 
 ### Method 1: Docker Compose (One-Click Deployment)
 
@@ -177,7 +169,7 @@ docker compose up --build -d
 ```bash
 # 1. Create and activate a virtual environment
 python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+.venv\Scripts\activate  # Windows Powershell
 
 # 2. Install dependencies
 pip install -r requirements.txt
@@ -199,24 +191,24 @@ python tests/test_phase5.py
 python -m src.evaluation.run_eval --mock
 
 # 7. Start the FastAPI backend
-uvicorn src.api.main:app --host 0.0.0.0 --port 8080 --reload
+python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8080 --reload
 
 # 8. Start the Streamlit Dashboard (in a separate terminal)
-streamlit run ui/app.py
+python -m streamlit run ui/app.py
 ```
 
 ---
 
 ## 📂 Repository File Structure
 
-```text
-Multimodal Agentic Financial RAG/
+```
+.
 ├── docker-compose.yml              # Multi-container orchestration (Qdrant, vLLM, API, UI)
-├── Dockerfile.api                  # Production container for FastAPI backend
-├── Dockerfile.ui                   # Production container for Streamlit UI
+├── Dockerfile.api                  # Container image definition for FastAPI backend
+├── Dockerfile.ui                   # Container image definition for Streamlit dashboard
 ├── requirements.txt                # Pinned production dependencies
-├── pyproject.toml                  # Project packaging configuration
-├── .env.example                    # Template environment variables
+├── pyproject.toml                  # Python package metadata and tool configs
+├── .env.example                    # Template environment variables with descriptions
 ├── data/
 │   ├── raw/                        # Ground-truth Vietnamese financial markdown policies
 │   │   ├── bieu_phi_dich_vu.md
@@ -235,7 +227,6 @@ Multimodal Agentic Financial RAG/
 │   │   ├── hybrid_retriever.py     # Qdrant Prefetch RRF Fusion hybrid retriever
 │   │   └── reranker.py             # BAAI/bge-reranker-v2-m3 sigmoid cross-encoder
 │   ├── multimodal/
-│   │   ├── asr_service.py          # vinai/PhoWhisper-small ASR service with RTF metrics
 │   │   └── vision_service.py       # VLM / OCR financial receipt information extraction
 │   ├── agent/
 │   │   ├── state.py                # LangGraph AgentState TypedDict and Pydantic schemas
@@ -253,7 +244,7 @@ Multimodal Agentic Financial RAG/
 └── tests/
     ├── test_phase1.py              # Chunker, Indexer, and Reranker test suite
     ├── test_phase2.py              # LangGraph CRAG and Self-RAG state graph test suite
-    ├── test_phase3.py              # PhoWhisper ASR & Vision OCR service test suite
+    ├── test_phase3.py              # Vision OCR service & Multimodal LangGraph test suite
     ├── test_phase4.py              # FastAPI endpoints & SSE streaming test suite
     └── test_phase5.py              # Benchmark generator and RAGAS metrics test suite
 ```
@@ -265,7 +256,7 @@ Multimodal Agentic Financial RAG/
 1. **Why Hybrid Search (Dense + BM25) over Dense-Only Retrieval?**
    - Pure bi-encoders often suffer from semantic drift when searching for exact financial fees (e.g. distinguishing `3.300 VNĐ` from `5.500 VNĐ`). Combining dense semantic vectors with BM25 via Reciprocal Rank Fusion guarantees both conceptual understanding and exact keyword retention.
 2. **Why Cross-Encoder Reranking over Bi-Encoder Top-K?**
-   - Bi-encoders compute embeddings independently for query and document. Cross-encoders allow full cross-attention across all tokens, enabling deep verification of whether a fee applies to personal e-wallets vs. merchant accounts.
+   - Bi-encoders compute embeddings independently for query and document. Cross-encoders allow full cross-attention across all tokens, enabling deep verification of whether a fee applies to personal accounts vs. merchant accounts.
 3. **Trade-off: Latency Overhead vs. Regulatory Hallucination Prevention**
    - The multi-node LangGraph CRAG loop introduces ~15-20s latency on CPU (or ~1.2s on GPU). In financial and banking services, providing an answer 1 second faster is useless if the fee number is hallucinated. The correctness guarantee of Self-RAG is a necessary architectural trade-off.
 

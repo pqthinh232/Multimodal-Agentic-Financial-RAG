@@ -8,6 +8,7 @@ hallucination-resistant chunks with RRF and rerank scores.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 import torch
@@ -18,6 +19,7 @@ from qdrant_client.models import Fusion, FusionQuery, Prefetch, SparseVector
 from sentence_transformers import SentenceTransformer
 
 from src.config import Settings, get_settings
+from src.ingestion.indexer import get_or_create_local_qdrant_client
 from src.retrieval.reranker import CrossEncoderReranker
 
 
@@ -60,17 +62,40 @@ class HybridFinancialRetriever:
         elif self.settings.qdrant_url in [":memory:", "memory"]:
             self.client = QdrantClient(location=":memory:")
             logger.info("Retriever connected to in-memory Qdrant instance.")
+        elif (
+            self.settings.qdrant_url in ["local", "storage"]
+            or self.settings.qdrant_url.startswith("local:")
+            or self.settings.qdrant_url.startswith("path:")
+            or not self.settings.qdrant_url.startswith("http")
+        ):
+            storage_path = (
+                "data/qdrant_storage"
+                if self.settings.qdrant_url in ["local", "storage"]
+                else self.settings.qdrant_url.replace("local:", "").replace("path:", "")
+            )
+            self.client = get_or_create_local_qdrant_client(storage_path)
+            logger.info(f"Retriever connected to local persistent Qdrant at '{storage_path}'.")
         else:
             try:
-                self.client = QdrantClient(
+                test_client = QdrantClient(
                     url=self.settings.qdrant_url,
                     api_key=self.settings.qdrant_api_key,
-                    timeout=int(self.settings.qdrant_timeout),
+                    timeout=2,
                 )
+                test_client.get_collections()
+                self.client = test_client
                 logger.info(f"Retriever connected to Qdrant at {self.settings.qdrant_url}")
             except Exception as exc:
-                logger.error(f"Retriever failed to connect to Qdrant: {exc}")
-                raise ConnectionError(f"Qdrant connection failure in retriever: {exc}") from exc
+                if "localhost" in self.settings.qdrant_url or "127.0.0.1" in self.settings.qdrant_url:
+                    storage_path = "data/qdrant_storage"
+                    logger.warning(
+                        f"Qdrant server at '{self.settings.qdrant_url}' is not running ({exc}). "
+                        f"Retriever falling back to local persistent disk storage at '{storage_path}'."
+                    )
+                    self.client = get_or_create_local_qdrant_client(storage_path)
+                else:
+                    logger.error(f"Retriever failed to connect to Qdrant: {exc}")
+                    raise ConnectionError(f"Qdrant connection failure in retriever: {exc}") from exc
 
         # Initialize dense model
         if dense_model is not None:
@@ -81,13 +106,12 @@ class HybridFinancialRetriever:
                 self.dense_model = SentenceTransformer(
                     self.settings.dense_embedding_model,
                     device=device,
+                    local_files_only=True,
                 )
-            except Exception as exc:
-                logger.warning(f"Retriever standard load failed ({exc}), attempting local_files_only...")
+            except Exception:
                 self.dense_model = SentenceTransformer(
                     self.settings.dense_embedding_model,
                     device=device,
-                    local_files_only=True,
                 )
 
         # Initialize sparse model
@@ -200,6 +224,7 @@ class HybridFinancialRetriever:
         query: str,
         top_k: Optional[int] = None,
         final_k: Optional[int] = None,
+        skip_rerank: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, float]]:
         """Execute end-to-end retrieval: RRF prefetch followed by Cross-Encoder reranking.
 
@@ -207,6 +232,7 @@ class HybridFinancialRetriever:
             query: Input financial question or search prompt.
             top_k: Candidate prefetch limit (defaults to self.top_k).
             final_k: Number of reranked documents to return (defaults to self.final_k).
+            skip_rerank: If True, bypass Cross-Encoder and return top RRF results directly (ultra-fast < 0.5s).
 
         Returns:
             tuple[list[dict[str, Any]], dict[str, float]]:
@@ -225,6 +251,15 @@ class HybridFinancialRetriever:
                 "retrieval_latency_ms": retrieval_ms,
                 "rerank_latency_ms": 0.0,
                 "total_latency_ms": retrieval_ms,
+            }
+
+        if skip_rerank:
+            for doc in candidates[:k_final]:
+                doc["rerank_score"] = float(doc.get("rrf_score", 0.85))
+            return candidates[:k_final], {
+                "retrieval_latency_ms": round(retrieval_ms, 2),
+                "rerank_latency_ms": 0.0,
+                "total_latency_ms": round(retrieval_ms, 2),
             }
 
         # 2. Cross-Encoder Reranking

@@ -1,7 +1,7 @@
-"""MoMo-FinBot: Multimodal Agentic Financial RAG Streamlit Dashboard.
+"""FinRAG: Multimodal Agentic Financial RAG Streamlit Dashboard.
 
 Features 3 comprehensive tabs:
-1. AI Financial Side-kick: Interactive Chat, Voicebot, and Receipt Image Analysis with Agent Telemetry.
+1. AI Financial Side-kick: Interactive Chat and Receipt Image Analysis with Agent Telemetry.
 2. Knowledge Base Explorer: View policy markdown documents and compare Hybrid vs Dense retrieval side-by-side.
 3. Evaluation & Benchmarks: Interactive Plotly analytics comparing Naive RAG vs Agentic CRAG on 20 QA benchmark cases.
 """
@@ -21,6 +21,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from loguru import logger
 from PIL import Image
 
 # Ensure project root in sys.path
@@ -29,6 +30,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import Settings, get_settings
+from src.ingestion.indexer import _patch_portalocker_for_concurrent_readers
+
+# Enable safe concurrent local Qdrant reader access
+_patch_portalocker_for_concurrent_readers()
 
 
 # ==============================================================================
@@ -36,8 +41,8 @@ from src.config import Settings, get_settings
 # ==============================================================================
 
 st.set_page_config(
-    page_title="MoMo-FinBot | Multimodal Agentic Financial RAG",
-    page_icon="💳",
+    page_title="FinRAG | Trợ Lý Tài Chính Thông Minh",
+    page_icon="🏛️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -49,7 +54,7 @@ st.markdown(
     .main-title {
         font-size: 2.2rem;
         font-weight: 700;
-        color: #D82D8B; /* MoMo brand magenta */
+        color: #1E3A8A; /* Financial Navy Blue */
         margin-bottom: 0.2rem;
     }
     .sub-title {
@@ -61,7 +66,7 @@ st.markdown(
         background-color: #F8F9FA;
         border-radius: 8px;
         padding: 12px 16px;
-        border-left: 4px solid #D82D8B;
+        border-left: 4px solid #1E3A8A;
         margin-bottom: 10px;
     }
     .citation-badge {
@@ -108,6 +113,35 @@ def get_global_settings() -> Settings:
     return get_settings()
 
 
+@st.cache_resource(show_spinner="Đang nạp AI Financial Engine...")
+def get_standalone_components() -> tuple[Any, Any, Any]:
+    """Load Standalone components once and cache in memory across Streamlit reruns."""
+    from src.agent.graph import FinancialAgentEngine
+    from src.agent.nodes import FinancialAgentNodes
+    from src.ingestion.indexer import QdrantHybridIndexer
+    from src.retrieval.hybrid_retriever import HybridFinancialRetriever
+
+    s = get_global_settings()
+    indexer = QdrantHybridIndexer(settings=s)
+    indexer.ensure_collection_exists()
+    retriever = HybridFinancialRetriever(settings=s, client=indexer.client)
+    nodes = FinancialAgentNodes(settings=s, retriever=retriever)
+    nodes.fast_mode = False  # Cross-Encoder enabled by default
+    engine = FinancialAgentEngine(settings=s, nodes=nodes)
+    return indexer, retriever, engine
+
+
+def get_standalone_agent_engine() -> Any:
+    """Return cached FinancialAgentEngine."""
+    return get_standalone_components()[2]
+
+
+def get_standalone_retriever_and_indexer() -> tuple[Any, Any]:
+    """Return cached QdrantHybridIndexer and HybridFinancialRetriever."""
+    comps = get_standalone_components()
+    return comps[0], comps[1]
+
+
 def check_api_health(api_url: str) -> dict[str, Any]:
     """Check connection status of the FastAPI backend."""
     try:
@@ -127,12 +161,16 @@ settings = get_global_settings()
 api_base_url = f"http://{settings.api_host if settings.api_host != '0.0.0.0' else 'localhost'}:{settings.api_port}"
 
 with st.sidebar:
-    st.image(
-        "https://upload.wikimedia.org/wikipedia/vi/f/fe/MoMo_Logo.png",
-        width=110,
+    st.markdown(
+        """
+        <div style="text-align: center; margin-bottom: 10px;">
+            <span style="font-size: 3rem;">🏛️ 💳</span>
+            <h3 style="margin-bottom: 0px; color: #1E3A8A;">FinRAG</h3>
+            <p style="font-size: 0.85rem; color: #666; margin-top: 2px;">Agentic Financial & Banking RAG</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    st.markdown("### **MoMo-FinBot Control Panel**")
-    st.caption("Multimodal Agentic Corrective RAG Engine")
 
     st.markdown("---")
     st.markdown("#### **Trạng thái Dịch vụ (Status)**")
@@ -157,14 +195,15 @@ with st.sidebar:
     st.markdown("#### **Mô hình Trí tuệ Nhân tạo (Models)**")
     st.markdown(f"**Dense Embedding:** `{settings.dense_embedding_model.split('/')[-1]}`")
     st.markdown(f"**Sparse BM25:** `{settings.sparse_embedding_model}`")
-    st.markdown(f"**Cross-Encoder:** `{settings.reranker_model_name.split('/')[-1]}`")
-    st.markdown(f"**ASR Voicebot:** `{settings.asr_model_name.split('/')[-1]}`")
-    st.markdown(f"**Primary LLM:** `{settings.llm_model_name.split('/')[-1]}`")
+    st.markdown(f"**Cross-Encoder:** `{settings.reranker_model_name.split('/')[-1]}` *(Hoạt động)*")
+    st.markdown(f"**Vision OCR:** `{settings.vlm_model_name.split('/')[-1]}`")
+    llm_display = "Extractive Direct RAG" if "localhost:8000" in settings.llm_base_url else settings.llm_model_name.split('/')[-1]
+    st.markdown(f"**Primary LLM:** `{llm_display}`")
 
     st.markdown("---")
     st.markdown("#### **Tham số Vận hành (Settings)**")
-    retrieval_k = st.slider("Retrieval Candidates (Top-K)", min_value=5, max_value=30, value=settings.retrieval_top_k)
-    rerank_n = st.slider("Rerank Selected (Top-N)", min_value=2, max_value=8, value=settings.rerank_top_n)
+    retrieval_k = st.slider("Retrieval Candidates (Top-K)", min_value=3, max_value=20, value=settings.retrieval_top_k)
+    rerank_n = st.slider("Rerank Selected (Top-N)", min_value=2, max_value=6, value=settings.rerank_top_n)
 
     st.markdown("---")
     st.markdown(
@@ -172,8 +211,8 @@ with st.sidebar:
         <div style="font-size: 0.85rem; color: #888;">
         <b>Tài liệu kỹ thuật:</b><br>
         • <a href="http://localhost:8080/docs" target="_blank">Swagger API Docs</a><br>
-        • <a href="https://github.com" target="_blank">GitHub Repository</a><br>
-        • Quyết định 2345/QĐ-NHNN & TT 23
+        • Quyết định 2345/QĐ-NHNN & TT 23<br>
+        • Chuẩn mực bảo mật tài chính
         </div>
         """,
         unsafe_allow_html=True,
@@ -184,11 +223,11 @@ with st.sidebar:
 # Main Dashboard Header
 # ==============================================================================
 
-st.markdown('<div class="main-title">MoMo-FinBot: Trợ Lý Tài Chính Đa Phương Thức</div>', unsafe_allow_html=True)
+st.markdown('<div class="main-title">FinRAG: Trợ Lý Tài Chính & Ngân Hàng Số</div>', unsafe_allow_html=True)
 st.markdown(
     '<div class="sub-title">'
-    'Hệ thống Agentic Corrective RAG (CRAG) tiếng Việt hỗ trợ tra cứu biểu phí, hạn mức giao dịch (QĐ 2345), '
-    'quy trình tra soát khiếu nại, nhận diện giọng nói PhoWhisper và phân tích thị giác biên lai chuyển tiền.'
+    'Hệ thống Agentic Corrective RAG (CRAG) tiếng Việt chuyên sâu về tài chính ngân hàng, biểu phí dịch vụ, '
+    'hạn mức giao dịch (QĐ 2345/QĐ-NHNN), quy trình tra soát bồi hoàn và đối chiếu hóa đơn giao dịch.'
     '</div>',
     unsafe_allow_html=True,
 )
@@ -201,7 +240,7 @@ tab1, tab2, tab3 = st.tabs([
 
 
 # ==============================================================================
-# TAB 1: AI Financial Side-kick (Chat, Voice, Receipt Analysis)
+# TAB 1: AI Financial Side-kick (Chat & Receipt Analysis)
 # ==============================================================================
 
 with tab1:
@@ -211,13 +250,13 @@ with tab1:
             {
                 "role": "assistant",
                 "content": (
-                    "Xin chào quý khách! Tôi là **MoMo-FinBot**, trợ lý trí tuệ nhân tạo chuyên sâu về tài chính cá nhân "
-                    "và dịch vụ Ví MoMo.\n\n"
+                    "Xin chào quý khách! Tôi là **FinRAG**, trợ lý trí tuệ nhân tạo chuyên sâu về tài chính ngân hàng số "
+                    "và giao dịch tài chính cá nhân.\n\n"
                     "Tôi có thể hỗ trợ quý khách:\n"
-                    "- 📊 Tra cứu chính xác **biểu phí nạp, rút, chuyển tiền** theo từng ngân hàng và phương thức.\n"
-                    "- 🛡️ Hướng dẫn hạn mức giao dịch và xác thực **CCCD chip / sinh trắc học theo Quyết định 2345/QĐ-NHNN**.\n"
-                    "- ⏱️ Quy trình tra soát khiếu nại và **thời hạn hoàn tiền (SLA)** khi giao dịch bị gián đoạn.\n"
-                    "- 📸 Phân tích ảnh chụp màn hình lỗi giao dịch, biên lai chuyển khoản hoặc giọng nói trực tiếp."
+                    "- 📊 Tra cứu chính xác **biểu phí dịch vụ, nạp, rút, chuyển khoản** theo từng ngân hàng và phương thức.\n"
+                    "- 🛡️ Hướng dẫn hạn mức giao dịch và xác thực **CCCD gắn chip / sinh trắc học theo Quyết định 2345/QĐ-NHNN**.\n"
+                    "- ⏱️ Quy trình tra soát khiếu nại và **thời hạn hoàn tiền (SLA)** khi giao dịch bị gián đoạn hoặc chuyển nhầm.\n"
+                    "- 📸 Phân tích ảnh chụp biên lai giao dịch, hóa đơn hoặc chứng từ đối soát."
                 ),
                 "telemetry": None,
             }
@@ -229,13 +268,13 @@ with tab1:
     suggested_query = None
 
     if col_q1.button("💸 Rút tiền về ngân hàng có tốn phí không?"):
-        suggested_query = "Rút tiền từ Ví MoMo về tài khoản ngân hàng liên kết trực tiếp có mất phí không?"
-    if col_q2.button("🆔 Hạn mức chuyển tiền theo Quyết định 2345?"):
-        suggested_query = "Khi nào giao dịch chuyển tiền trên MoMo bắt buộc phải quét khuôn mặt sinh trắc học theo Quyết định 2345?"
-    if col_q3.button("🔄 Chuyển nhầm tiền MoMo lấy lại thế nào?"):
-        suggested_query = "Tôi chuyển nhầm tiền sang ví MoMo của người khác thì quy trình tra soát và thời gian hoàn tiền là bao lâu?"
+        suggested_query = "Rút tiền về tài khoản ngân hàng liên kết trực tiếp có mất phí không?"
+    if col_q2.button("🆔 Hạn mức chuyển tiền theo QĐ 2345?"):
+        suggested_query = "Khi nào giao dịch chuyển tiền bắt buộc phải quét khuôn mặt sinh trắc học theo Quyết định 2345/QĐ-NHNN?"
+    if col_q3.button("🔄 Chuyển nhầm tiền lấy lại thế nào?"):
+        suggested_query = "Tôi chuyển nhầm tiền sang tài khoản người khác thì quy trình tra soát và thời hạn hoàn tiền là bao lâu?"
     if col_q4.button("💳 Nạp tiền bằng thẻ Visa có mất phí không?"):
-        suggested_query = "Biểu phí nạp tiền vào ví MoMo bằng thẻ tín dụng quốc tế Visa phát hành tại Việt Nam là bao nhiêu?"
+        suggested_query = "Biểu phí nạp tiền bằng thẻ tín dụng quốc tế Visa phát hành tại Việt Nam là bao nhiêu?"
 
     # Display chat history
     for msg in st.session_state.messages:
@@ -252,15 +291,9 @@ with tab1:
                     m_col2.metric("Truy xuất RRF", f"{metrics.get('retrieval_latency_ms', 0):.1f} ms")
                     m_col3.metric("Rerank Cross-Encoder", f"{metrics.get('rerank_latency_ms', 0):.1f} ms")
                     m_col4.metric("Thời gian sinh LLM", f"{metrics.get('generation_ms', 0):.0f} ms")
-                    if "rtf" in metrics:
-                        m_col5.metric("ASR RTF", f"{metrics.get('rtf', 0):.3f}")
-                    else:
-                        m_col5.metric("Số lần viết lại", f"{telemetry.get('rewrite_count', 0)}")
+                    m_col5.metric("Số lần viết lại", f"{telemetry.get('rewrite_count', 0)}")
 
                     # Query evolution
-                    if telemetry.get("transcribed_query"):
-                        st.info(f"🎙️ **Văn bản nhận diện từ giọng nói (ASR):** {telemetry['transcribed_query']}")
-
                     if telemetry.get("rewrite_count", 0) > 0 and telemetry.get("rewritten_query"):
                         st.warning(f"🔄 **Truy vấn đã chuẩn hóa qua Query Rewriter:** `{telemetry['rewritten_query']}`")
 
@@ -284,48 +317,47 @@ with tab1:
                     else:
                         st.markdown('<span class="trap-badge">⚠️ Self-RAG: Đã kích hoạt điều chỉnh hoặc từ chối thông tin thiếu căn cứ</span>', unsafe_allow_html=True)
 
-    # Input Section: Multimodal inputs (Image / Audio)
+    # Input Section: Receipt / Invoice Image Upload
     with st.container():
         st.markdown("---")
-        upload_col1, upload_col2 = st.columns([1, 1])
-
-        with upload_col1:
+        upload_col_a, upload_col_b = st.columns([2, 1])
+        with upload_col_a:
             uploaded_image = st.file_uploader(
-                "📸 Tải lên ảnh giao dịch lỗi / biên lai chuyển tiền (JPG/PNG)",
+                "📸 Đính kèm ảnh giao dịch lỗi / biên lai chuyển tiền / hóa đơn (JPG/PNG)",
                 type=["png", "jpg", "jpeg"],
                 key="receipt_uploader",
             )
+        with upload_col_b:
+            btn_quick_analyze = False
             if uploaded_image:
-                st.image(uploaded_image, caption="Biên lai / Ảnh giao dịch đính kèm", width=240)
-
-        with upload_col2:
-            uploaded_audio: Any = None
-            audio_input_fn = getattr(st, "audio_input", None)
-            if callable(audio_input_fn):
-                uploaded_audio = audio_input_fn("🎙️ Ghi âm câu hỏi giọng nói (Microphone)")
-            else:
-                uploaded_audio = st.file_uploader(
-                    "🎙️ Tải lên tệp ghi âm giọng nói (WAV/MP3/M4A)",
-                    type=["wav", "mp3", "m4a", "ogg"],
-                    key="audio_uploader",
-                )
+                st.image(uploaded_image, caption=f"Đã đính kèm: {uploaded_image.name}", width=180)
+                btn_quick_analyze = st.button("🚀 Phân tích ảnh ngay", type="primary", use_container_width=True)
 
     # Main text prompt input
-    chat_prompt = st.chat_input("Nhập câu hỏi tài chính hoặc vấn đề giao dịch của bạn...")
-    effective_prompt = suggested_query or chat_prompt
+    chat_prompt = st.chat_input("Nhập câu hỏi tài chính hoặc hỏi về ảnh giao dịch đã đính kèm...")
 
-    # Process inquiry if submitted
-    if effective_prompt or uploaded_audio or uploaded_image:
-        user_display_text = effective_prompt or (
-            "Phân tích hóa đơn / ảnh giao dịch này và tư vấn cách xử lý" if uploaded_image else "Phân tích bản ghi âm giọng nói"
-        )
+    # Determine what triggered the submission (strictly event-driven)
+    effective_prompt: Optional[str] = None
+    if chat_prompt:
+        effective_prompt = chat_prompt
+    elif suggested_query:
+        effective_prompt = suggested_query
+    elif btn_quick_analyze:
+        effective_prompt = "Phân tích chi tiết biên lai / ảnh giao dịch này và tư vấn cách xử lý theo quy định."
+
+    # Process inquiry ONLY if user explicitly submitted a question or clicked the analyze button
+    if effective_prompt:
+        user_display_text = effective_prompt
+        if uploaded_image is not None and not btn_quick_analyze:
+            user_display_text = f"📸 *[Đính kèm ảnh: {uploaded_image.name}]*\n\n{effective_prompt}"
+
         st.session_state.messages.append({"role": "user", "content": user_display_text, "telemetry": None})
 
         with st.chat_message("user"):
             st.markdown(user_display_text)
 
         with st.chat_message("assistant"):
-            with st.spinner("MoMo-FinBot đang truy xuất kiến thức tài chính và kiểm toán căn cứ pháp lý..."):
+            with st.spinner("FinRAG đang truy xuất kiến thức tài chính và kiểm toán căn cứ pháp lý..."):
                 t_start = time.perf_counter()
 
                 # Call FastAPI backend or local fallback
@@ -333,30 +365,21 @@ with tab1:
                 response_telemetry: dict[str, Any] = {}
 
                 try:
-                    # 1. Multimodal Chat (Image + Text/Audio)
+                    # 1. Multimodal Chat (Image + Text)
                     if uploaded_image is not None:
                         files = {"image": (uploaded_image.name, uploaded_image.getvalue(), uploaded_image.type)}
-                        data: dict[str, Any] = {"query": effective_prompt or "Kiểm tra và giải thích chi tiết trạng thái giao dịch trong ảnh."}
-                        if uploaded_audio is not None:
-                            files["audio"] = (uploaded_audio.name, uploaded_audio.getvalue(), "audio/wav")
+                        data: dict[str, Any] = {"query": effective_prompt}
 
                         r = httpx.post(f"{api_base_url}/api/v1/multimodal-chat", files=files, data=data, timeout=60.0)
                         if r.status_code == 200:
                             resp_json = r.json()
                             response_answer = resp_json.get("answer", "")
                             response_telemetry = resp_json
+                        else:
+                            raise RuntimeError(f"HTTP {r.status_code}: {r.text}")
 
-                    # 2. Voice Chat
-                    elif uploaded_audio is not None:
-                        files = {"file": (uploaded_audio.name, uploaded_audio.getvalue(), "audio/wav")}
-                        r = httpx.post(f"{api_base_url}/api/v1/voice-chat", files=files, timeout=60.0)
-                        if r.status_code == 200:
-                            resp_json = r.json()
-                            response_answer = resp_json.get("answer", "")
-                            response_telemetry = resp_json
-
-                    # 3. Text Chat (CRAG)
-                    elif effective_prompt:
+                    # 2. Text Chat (CRAG)
+                    else:
                         payload = {"query": effective_prompt}
                         r = httpx.post(f"{api_base_url}/api/v1/chat", json=payload, timeout=60.0)
                         if r.status_code == 200:
@@ -369,20 +392,22 @@ with tab1:
                 except Exception as exc:
                     # Fallback to in-process execution if API server is not running
                     st.toast("Chạy ở chế độ Standalone Engine...", icon="ℹ️")
-                    from src.agent.graph import FinancialAgentEngine
-                    from src.agent.nodes import FinancialAgentNodes
-                    from src.ingestion.indexer import QdrantHybridIndexer
-                    from src.retrieval.hybrid_retriever import HybridFinancialRetriever
+                    engine = get_standalone_agent_engine()
 
-                    indexer = QdrantHybridIndexer(settings=settings, qdrant_url=":memory:")
-                    # Ensure indexed
-                    if indexer.client.count(indexer.collection_name).count == 0:
-                        indexer.index_directory(settings.data_raw_dir)
-                    retriever = HybridFinancialRetriever(settings=settings, client=indexer.client)
-                    nodes = FinancialAgentNodes(settings=settings, retriever=retriever)
-                    engine = FinancialAgentEngine(settings=settings, nodes=nodes)
+                    image_ctx: Optional[str] = None
+                    if uploaded_image is not None:
+                        try:
+                            from src.multimodal.vision_service import FinancialVisionService
+                            v_service = FinancialVisionService(settings=settings)
+                            v_res = v_service.analyze_image(uploaded_image.getvalue())
+                            image_ctx = v_service.format_as_image_context(v_res)
+                        except Exception as v_err:
+                            logger.warning(f"Standalone vision extraction fallback: {v_err}")
 
-                    final_state = engine.run(question=effective_prompt or "Hạn mức giao dịch")
+                    final_state = engine.run(
+                        question=effective_prompt,
+                        image_context=image_ctx,
+                    )
                     elapsed = round((time.perf_counter() - t_start) * 1000, 2)
 
                     response_answer = final_state.get("generation", "")
@@ -458,18 +483,16 @@ with tab2:
 
     if st.button("🚀 Thực hiện so sánh truy xuất", key="btn_compare_search"):
         with st.spinner("Đang truy vấn Qdrant và tính toán điểm xếp hạng..."):
-            from src.ingestion.indexer import QdrantHybridIndexer
-            from src.retrieval.hybrid_retriever import HybridFinancialRetriever
+            indexer, retriever = get_standalone_retriever_and_indexer()
 
-            indexer = QdrantHybridIndexer(settings=settings, qdrant_url=":memory:")
-            if indexer.client.count(indexer.collection_name).count == 0:
-                indexer.index_directory(settings.data_raw_dir)
-
-            retriever = HybridFinancialRetriever(settings=settings, client=indexer.client)
-
-            # 1. Proposed: Hybrid RRF + CrossEncoder
+            # 1. Proposed: Hybrid RRF + Cross-Encoder Reranker
             t0 = time.perf_counter()
-            hybrid_docs, hybrid_metrics = retriever.retrieve_and_rerank(test_search_query, top_k=10, final_k=3)
+            hybrid_docs, hybrid_metrics = retriever.retrieve_and_rerank(
+                test_search_query,
+                top_k=4,
+                final_k=3,
+                skip_rerank=False,
+            )
             hybrid_time = (time.perf_counter() - t0) * 1000
 
             # 2. Baseline: Dense only
@@ -532,14 +555,8 @@ with tab3:
                 from src.retrieval.hybrid_retriever import HybridFinancialRetriever
 
                 dataset = load_benchmark_dataset()
-                indexer = QdrantHybridIndexer(settings=settings, qdrant_url=":memory:")
-                indexer.index_directory(settings.data_raw_dir)
-                retriever = HybridFinancialRetriever(settings=settings, client=indexer.client)
-                from src.agent.graph import FinancialAgentEngine
-                from src.agent.nodes import FinancialAgentNodes
-
-                nodes = FinancialAgentNodes(settings=settings, retriever=retriever)
-                engine = FinancialAgentEngine(settings=settings, nodes=nodes)
+                indexer, retriever = get_standalone_retriever_and_indexer()
+                engine = get_standalone_agent_engine()
 
                 baseline = BaselineNaiveRAGPipeline(settings=settings, indexer=indexer)
                 proposed = ProposedAgenticCRAGPipeline(settings=settings, engine=engine)

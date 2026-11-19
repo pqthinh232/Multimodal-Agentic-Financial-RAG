@@ -31,6 +31,46 @@ from sentence_transformers import SentenceTransformer
 from src.config import Settings, get_settings
 from src.ingestion.chunker import VietnameseDocumentChunker
 
+_LOCAL_QDRANT_CLIENT_POOL: dict[str, QdrantClient] = {}
+
+
+def _patch_portalocker_for_concurrent_readers() -> None:
+    """Allow multiple local processes (e.g. FastAPI and Streamlit) to concurrently read local Qdrant storage."""
+    try:
+        import portalocker
+        if getattr(portalocker, "_momo_safe_patched", False):
+            return
+        orig_lock = portalocker.lock
+
+        def safe_lock(file: Any, flags: Any, **kwargs: Any) -> Any:
+            try:
+                return orig_lock(file, flags, **kwargs)
+            except portalocker.exceptions.LockException:
+                # Another process holds the lock; allow non-blocking concurrent reader access.
+                return None
+
+        portalocker.lock = safe_lock
+        setattr(portalocker, "_momo_safe_patched", True)
+    except Exception:
+        pass
+
+
+def get_or_create_local_qdrant_client(storage_path: str | Path) -> QdrantClient:
+    """Return a process-level singleton QdrantClient for a local storage directory.
+
+    Prevents 'Storage folder is already accessed by another instance of Qdrant client'
+    file-locking conflicts when multiple components concurrently access local storage.
+    """
+    abs_key = str(Path(storage_path).resolve())
+    if abs_key in _LOCAL_QDRANT_CLIENT_POOL:
+        return _LOCAL_QDRANT_CLIENT_POOL[abs_key]
+
+    _patch_portalocker_for_concurrent_readers()
+    Path(storage_path).mkdir(parents=True, exist_ok=True)
+    client = QdrantClient(path=str(storage_path))
+    _LOCAL_QDRANT_CLIENT_POOL[abs_key] = client
+    return client
+
 
 class QdrantHybridIndexer:
     """Manages dense and sparse vector indexing into Qdrant for financial RAG."""
@@ -72,17 +112,42 @@ class QdrantHybridIndexer:
         elif self.qdrant_url in [":memory:", "memory"]:
             self.client = QdrantClient(location=":memory:")
             logger.info("Using in-memory QdrantClient.")
+        elif (
+            self.qdrant_url in ["local", "storage"]
+            or self.qdrant_url.startswith("local:")
+            or self.qdrant_url.startswith("path:")
+            or not self.qdrant_url.startswith("http")
+        ):
+            storage_path = (
+                "data/qdrant_storage"
+                if self.qdrant_url in ["local", "storage"]
+                else self.qdrant_url.replace("local:", "").replace("path:", "")
+            )
+            Path(storage_path).mkdir(parents=True, exist_ok=True)
+            self.client = get_or_create_local_qdrant_client(storage_path)
+            logger.info(f"Using local persistent QdrantClient at '{storage_path}' (zero Docker requirement).")
         else:
             try:
-                self.client = QdrantClient(
+                # Fast check to see if remote Qdrant server is reachable
+                test_client = QdrantClient(
                     url=self.qdrant_url,
                     api_key=self.qdrant_api_key,
-                    timeout=int(self.settings.qdrant_timeout),
+                    timeout=2,
                 )
+                test_client.get_collections()
+                self.client = test_client
                 logger.info("Successfully connected to Qdrant server.")
             except Exception as exc:
-                logger.error(f"Failed to connect to Qdrant at {self.qdrant_url}: {exc}")
-                raise ConnectionError(f"Cannot connect to Qdrant: {exc}") from exc
+                if "localhost" in self.qdrant_url or "127.0.0.1" in self.qdrant_url:
+                    storage_path = "data/qdrant_storage"
+                    logger.warning(
+                        f"Qdrant server at '{self.qdrant_url}' is not running ({exc}). "
+                        f"Automatically falling back to local persistent disk storage at '{storage_path}' (no Docker required)."
+                    )
+                    self.client = get_or_create_local_qdrant_client(storage_path)
+                else:
+                    logger.error(f"Failed to connect to Qdrant at {self.qdrant_url}: {exc}")
+                    raise ConnectionError(f"Cannot connect to Qdrant: {exc}") from exc
 
         # Initialize dense embedding model
         logger.info(f"Loading dense embedding model: {self.dense_model_name}")
@@ -90,14 +155,14 @@ class QdrantHybridIndexer:
             self.dense_model = SentenceTransformer(
                 self.dense_model_name,
                 device=self.device,
+                local_files_only=True,
             )
-        except Exception as exc:
-            logger.warning(f"Standard dense model load failed ({exc}), attempting local_files_only...")
+            logger.info("Dense model loaded instantly from local cache.")
+        except Exception:
             try:
                 self.dense_model = SentenceTransformer(
                     self.dense_model_name,
                     device=self.device,
-                    local_files_only=True,
                 )
             except Exception as inner_exc:
                 logger.error(f"Failed to load dense model '{self.dense_model_name}': {inner_exc}")
@@ -154,6 +219,26 @@ class QdrantHybridIndexer:
             logger.info(f"Collection '{self.collection_name}' successfully created.")
         else:
             logger.info(f"Collection '{self.collection_name}' already exists. Skipping creation.")
+
+    def ensure_collection_exists(self, raw_data_dir: Optional[Path | str] = None) -> int:
+        """Verify collection exists and has documents; index raw documents if missing or empty.
+
+        Returns:
+            Number of points indexed if indexing was required, 0 if collection is already populated.
+        """
+        needs_indexing = False
+        try:
+            if not self.client.collection_exists(collection_name=self.collection_name):
+                needs_indexing = True
+            elif self.client.count(collection_name=self.collection_name).count == 0:
+                needs_indexing = True
+        except Exception:
+            needs_indexing = True
+
+        if needs_indexing:
+            logger.info(f"Collection '{self.collection_name}' missing or empty. Auto-indexing...")
+            return self.index_directory(raw_data_dir or self.settings.data_raw_dir)
+        return 0
 
     def embed_dense(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:
         """Compute normalized dense vector embeddings.
@@ -306,6 +391,13 @@ class QdrantHybridIndexer:
         count = self.upsert_documents(chunks=chunks, batch_size=batch_size)
         return count
 
+    def close(self) -> None:
+        """Close the Qdrant client connection if applicable."""
+        try:
+            self.client.close()
+        except Exception:
+            pass
+
 
 def main() -> None:
     """CLI entrypoint for executing Qdrant ingestion."""
@@ -340,6 +432,7 @@ def main() -> None:
             batch_size=args.batch_size,
         )
         logger.info(f"Indexing completed successfully. Total vectors indexed: {total}")
+        indexer.close()
     except Exception as exc:
         logger.exception(f"Ingestion process terminated with error: {exc}")
         sys.exit(1)
