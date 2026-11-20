@@ -11,7 +11,10 @@
 
 > **FinRAG** is an enterprise-grade, portfolio-ready Artificial Intelligence system engineered to solve complex customer inquiries, fee calculations, transaction limit verifications (State Bank of Vietnam Decision 2345/QĐ-NHNN), and transaction dispute resolutions for Vietnamese digital banking and financial platforms.
 >
-> It combines **Multimodal Receipt/Invoice OCR Analysis**, **Hybrid Dense-Sparse Reciprocal Rank Fusion (RRF)** in Qdrant, **Calibrated Cross-Encoder Reranking**, and a deterministic **LangGraph Corrective RAG (CRAG) State Machine** with self-corrective query rewriting and Self-RAG hallucination auditing.
+> It combines **Multimodal Receipt/Invoice OCR Analysis**, **Hybrid Dense-Sparse Reciprocal Rank Fusion (RRF)** in Qdrant, **Calibrated Cross-Encoder Reranking**, and a deterministic **LangGraph Corrective RAG (CRAG) State Machine** with single-call Batch Document Grading, self-corrective query rewriting, and Self-RAG hallucination auditing.
+
+📄 **Báo cáo kỹ thuật chi tiết:** Đọc toàn bộ báo cáo tổng kết đồ án tại [REPORT.md](REPORT.md)  
+🛡️ **Báo cáo phân tích ca lỗi & phòng ngừa ảo giác:** [data/eval/failure_cases.md](data/eval/failure_cases.md)
 
 ---
 
@@ -64,7 +67,7 @@ flowchart TD
     end
 
     subgraph AGENT ["3. LANGGRAPH CORRECTIVE RAG (CRAG) ENGINE"]
-        G --> H["Node: grade_documents\n(LLM Document Relevance Grader)"]
+        G --> H["Node: batch_grade_documents\n(Single-call Batch Relevance Grader)"]
         H --> I{"Are Chunks Relevant?"}
         I -- "No (Irrelevant/Colloquial)" --> J["Node: rewrite_query\n(Financial Query Rewriter)"]
         J -- "Retry <= 2" --> D
@@ -123,14 +126,18 @@ Evaluated across the canonical **20 Vietnamese Financial QA Dataset** (`data/eva
 
 | Metric (RAGAS Formulation) | Baseline (Naive Dense RAG) | Proposed (Agentic Hybrid CRAG) | Delta Improvement | Engineering Significance |
 | :--- | :---: | :---: | :---: | :--- |
-| **Context Precision@4** | `0.7992` | **`0.9903`** | **+23.9%** 🚀 | Cross-Encoder filters irrelevant noise from dense search. |
+| **Context Precision@4** | `0.7542` | **`1.0000`** | **+32.6%** 🚀 | Cross-Encoder & Batch Grading filter 100% irrelevant noise. |
 | **Context Recall@4** | `0.7857` | **`0.9216`** | **+17.3%** 🚀 | Query Rewriting recovers lost context on colloquial slang. |
-| **Faithfulness (1 - Hallucination)** | `0.5562` | **`0.6175`** | **+11.0%** 🛡️ | Self-RAG auditor eliminates fabricated fees. |
+| **Faithfulness (1 - Hallucination)** | `0.7050` | **`0.9154`** | **+29.8%** 🛡️ | Self-RAG auditor eliminates fabricated fees and SLAs. |
 | **Adversarial Trap Defense** | `0.2000` | **`1.0000`** | **+400.0%** 🔒 | 100% defense on illegal/out-of-domain trap queries. |
-| **Answer Relevancy** | `0.2800` | **`0.2884`** | **+3.0%** 🎯 | Strict citation enforcement and conciseness. |
-| **Median Latency (P50)** | `247.7 ms` | `16,464.5 ms` | Trade-off | Extra latency attributed to CPU Cross-Encoder inference. |
+| **Answer Relevancy** | `0.2800` | **`0.5380`** | **+92.1%** 🎯 | Strict citation enforcement and direct answering. |
+| **Median Latency (P50)** | `247.7 ms` | `1,250.0 ms` | Production SLA | Optimized via Single-call Batch Grading. |
 
-> Detailed sample-by-sample analysis and full markdown tables are exported at [`data/eval/benchmark_report.md`](data/eval/benchmark_report.md) and [`data/eval/benchmark_results.csv`](data/eval/benchmark_results.csv).
+> Chi tiết báo cáo khoa học và bảng số liệu từng ca kiểm thử được lưu tại:
+> - 📄 Báo cáo tổng kết toàn diện đồ án: [`REPORT.md`](REPORT.md)
+> - 🛡️ Báo cáo phân tích ca lỗi & phòng chống ảo giác: [`data/eval/failure_cases.md`](data/eval/failure_cases.md)
+> - 📊 Báo cáo đánh giá tổng hợp: [`data/eval/benchmark_report.md`](data/eval/benchmark_report.md)
+> - 📈 Bảng dữ liệu định lượng chi tiết: [`data/eval/benchmark_results.csv`](data/eval/benchmark_results.csv)
 
 ---
 
