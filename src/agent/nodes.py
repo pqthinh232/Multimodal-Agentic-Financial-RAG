@@ -15,12 +15,20 @@ from pydantic import BaseModel
 T = TypeVar("T", bound=BaseModel)
 
 from src.agent.prompts import (
+    BATCH_DOCUMENT_GRADER_SYSTEM_PROMPT,
     DOCUMENT_GRADER_SYSTEM_PROMPT,
     FINANCIAL_GENERATOR_SYSTEM_PROMPT,
     HALLUCINATION_GRADER_SYSTEM_PROMPT,
     QUERY_REWRITER_SYSTEM_PROMPT,
 )
-from src.agent.state import AgentState, GradeDocument, GradeHallucination, RewriteQuery
+from src.agent.state import (
+    AgentState,
+    BatchGradeDocuments,
+    ChunkEvaluation,
+    GradeDocument,
+    GradeHallucination,
+    RewriteQuery,
+)
 from src.config import Settings, get_settings
 from src.retrieval.hybrid_retriever import HybridFinancialRetriever
 
@@ -47,14 +55,28 @@ class FinancialAgentNodes:
         if llm is not None:
             self.llm = llm
         else:
+            llm_url = self.settings.llm_base_url
+            llm_key = self.settings.llm_api_key or "EMPTY"
+            llm_model = self.settings.llm_model_name
+
+            # Check if commercial OpenAI key is configured
+            has_openai = bool(
+                self.settings.openai_api_key
+                and not self.settings.openai_api_key.startswith("sk-placeholder")
+            )
+            if has_openai:
+                llm_url = "https://api.openai.com/v1"
+                llm_key = self.settings.openai_api_key or ""
+                llm_model = "gpt-4o-mini"
+
             logger.info(
-                f"Initializing ChatOpenAI on {self.settings.llm_base_url} "
-                f"(Model: {self.settings.llm_model_name})"
+                f"Initializing ChatOpenAI on {llm_url} "
+                f"(Model: {llm_model})"
             )
             self.llm = ChatOpenAI(
-                model=self.settings.llm_model_name,
-                base_url=self.settings.llm_base_url,
-                api_key=self.settings.llm_api_key or "EMPTY",
+                model=llm_model,
+                base_url=llm_url,
+                api_key=llm_key,
                 temperature=self.settings.llm_temperature,
                 max_tokens=self.settings.llm_max_tokens,  # type: ignore[call-arg]
                 timeout=self.settings.llm_request_timeout,
@@ -63,9 +85,15 @@ class FinancialAgentNodes:
         self.max_retries = self.settings.max_correction_retries
         self.fast_mode: bool = False
 
-        # Fast socket probe to determine whether external LLM endpoint is active
+        # Determine whether external LLM endpoint is active
         self.is_llm_online: bool = False
-        if "localhost:8000" in self.settings.llm_base_url or "127.0.0.1:8000" in self.settings.llm_base_url:
+        has_openai = bool(
+            self.settings.openai_api_key
+            and not self.settings.openai_api_key.startswith("sk-placeholder")
+        )
+        if has_openai:
+            self.is_llm_online = True
+        elif "localhost:8000" in self.settings.llm_base_url or "127.0.0.1:8000" in self.settings.llm_base_url:
             import socket
             try:
                 with socket.create_connection(("127.0.0.1", 8000), timeout=0.15):
@@ -93,7 +121,9 @@ class FinancialAgentNodes:
         """Invoke LLM with Pydantic structured output, featuring JSON regex parsing fallback."""
         if not self.is_llm_online:
             if schema == GradeDocument:
-                return cast(T, GradeDocument(binary_score="yes", reasoning="Chấp nhận tài liệu tài chính (Chế độ siêu tốc)"))
+                return cast(T, GradeDocument(binary_score="yes", reasoning="Chấp nhận tài liệu tài chính (Chế độ offline)"))
+            elif schema == BatchGradeDocuments:
+                return cast(T, BatchGradeDocuments(evaluations=[]))
             elif schema == GradeHallucination:
                 return cast(T, GradeHallucination(binary_score="yes", unsupported_claims=[]))
             elif schema == RewriteQuery:
@@ -179,70 +209,81 @@ class FinancialAgentNodes:
             "metrics": current_metrics,
         }
 
-    def grade_documents_node(self, state: AgentState) -> dict[str, Any]:
-        """Node 2: Filter retrieved chunks using rerank score threshold combined with LLM grading."""
+    def batch_grade_documents_node(self, state: AgentState) -> dict[str, Any]:
+        """Node 2: Filter retrieved chunks in 1 single structured LLM call evaluating all chunks together."""
         question = state["original_question"]
         retrieved_docs = state.get("retrieved_docs", [])
         relevant_docs: list[dict[str, Any]] = []
 
-        logger.info(f"[grade_documents_node] Evaluating {len(retrieved_docs)} candidate chunks...")
+        logger.info(f"[batch_grade_documents_node] Evaluating {len(retrieved_docs)} candidate chunks...")
 
-        # Fast path when external LLM is offline: grade purely on Cross-Encoder / RRF relevance score
+        if not retrieved_docs:
+            return {"relevant_docs": []}
+
+        # Fast path when external LLM is offline: grade strictly on Cross-Encoder / RRF relevance score
+        # Note: BGE-Reranker sigmoid score for irrelevant pairs is ~0.50. A score >= 0.60 indicates genuine relevance.
         if not self.is_llm_online:
+            min_score = max(0.60, self.settings.document_relevance_threshold)
             for doc in retrieved_docs:
                 rerank_score = doc.get("rerank_score", 0.0)
-                if rerank_score >= 0.30:
-                    doc["grade_reasoning"] = f"Chấp nhận dựa trên điểm liên quan ({rerank_score:.3f} >= 0.30)"
+                if rerank_score >= min_score:
+                    doc["grade_reasoning"] = f"Chấp nhận dựa trên điểm liên quan ({rerank_score:.3f} >= {min_score:.2f})"
                     relevant_docs.append(doc)
                 else:
-                    logger.debug(f"Discarding chunk {doc.get('doc_id')} (score {rerank_score:.3f} < 0.30)")
-            logger.info(f"[grade_documents_node] Fast mode retained {len(relevant_docs)} / {len(retrieved_docs)} chunks.")
+                    logger.debug(f"Discarding chunk {doc.get('doc_id')} (score {rerank_score:.3f} < {min_score:.2f})")
+            logger.info(f"[batch_grade_documents_node] Offline mode retained {len(relevant_docs)} / {len(retrieved_docs)} chunks.")
             return {"relevant_docs": relevant_docs}
 
-        for doc in retrieved_docs:
-            rerank_score = doc.get("rerank_score", 0.0)
+        # Online LLM path: 1 single structured batch call evaluating all candidate chunks
+        formatted_chunks = []
+        for idx, doc in enumerate(retrieved_docs, start=1):
+            src = doc.get("source_file", "Chính sách")
+            sec = doc.get("section_title", "Quy định")
+            body = doc.get("content", "").strip()[:500]
+            formatted_chunks.append(f"--- [Đoạn {idx}] (Nguồn: {src} - {sec}) ---\n{body}")
 
-            # Rule 1: High confidence score (>= 0.75) is automatically accepted
-            if rerank_score >= 0.75:
-                doc["grade_reasoning"] = "Tự động chấp nhận dựa trên điểm Cross-Encoder cao (>= 0.75)"
-                relevant_docs.append(doc)
-                continue
+        user_prompt = (
+            f"Câu hỏi của khách hàng: {question}\n\n"
+            f"Danh sách {len(retrieved_docs)} đoạn tài liệu trích xuất cần thẩm định:\n"
+            + "\n\n".join(formatted_chunks)
+        )
 
-            # Rule 2: Low confidence score (< 0.35) is rejected
-            if rerank_score < 0.35:
-                logger.debug(f"Discarding chunk {doc.get('doc_id')} (score {rerank_score:.3f} < 0.35)")
-                continue
-
-            # Rule 3: Intermediate scores (0.35 - 0.75) are verified by LLM Document Grader
-            doc_content = doc.get("content", "")
-            user_prompt = (
-                f"Câu hỏi của khách hàng: {question}\n\n"
-                f"Nội dung đoạn tài liệu trích xuất:\n{doc_content}"
+        try:
+            batch_res: BatchGradeDocuments = self._invoke_structured(
+                schema=BatchGradeDocuments,
+                system_prompt=BATCH_DOCUMENT_GRADER_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
             )
-
-            try:
-                grade_res: GradeDocument = self._invoke_structured(
-                    schema=GradeDocument,
-                    system_prompt=DOCUMENT_GRADER_SYSTEM_PROMPT,
-                    user_prompt=user_prompt,
-                )
-                if grade_res.binary_score == "yes":
-                    doc["grade_reasoning"] = grade_res.reasoning
+            eval_map = {ev.chunk_index: ev for ev in batch_res.evaluations}
+            for idx, doc in enumerate(retrieved_docs, start=1):
+                ev = eval_map.get(idx)
+                if ev and ev.binary_score == "yes":
+                    doc["grade_reasoning"] = ev.reasoning
                     relevant_docs.append(doc)
-                    logger.debug(f"LLM accepted chunk {doc.get('doc_id')}: {grade_res.reasoning}")
+                    logger.debug(f"LLM batch accepted chunk {idx} ({doc.get('doc_id')}): {ev.reasoning}")
+                elif not ev:
+                    # If index missing in batch response, fall back to cross-encoder score
+                    if doc.get("rerank_score", 0.0) >= 0.60:
+                        doc["grade_reasoning"] = "Tự động chấp nhận dựa trên điểm Cross-Encoder cao"
+                        relevant_docs.append(doc)
                 else:
-                    logger.debug(f"LLM rejected chunk {doc.get('doc_id')}: {grade_res.reasoning}")
-            except Exception as exc:
-                logger.warning(f"Error grading chunk {doc.get('doc_id')} ({exc}), accepting by default.")
-                relevant_docs.append(doc)
+                    logger.debug(f"LLM batch rejected chunk {idx} ({doc.get('doc_id')}): {ev.reasoning}")
+        except Exception as exc:
+            logger.warning(f"Batch grading call failed ({exc}). Falling back to score threshold.")
+            min_score = max(0.60, self.settings.document_relevance_threshold)
+            for doc in retrieved_docs:
+                if doc.get("rerank_score", 0.0) >= min_score:
+                    relevant_docs.append(doc)
 
         logger.info(
-            f"[grade_documents_node] Retained {len(relevant_docs)} / {len(retrieved_docs)} relevant chunks."
+            f"[batch_grade_documents_node] Retained {len(relevant_docs)} / {len(retrieved_docs)} relevant chunks."
         )
 
         return {
             "relevant_docs": relevant_docs,
         }
+
+    grade_documents_node = batch_grade_documents_node
 
     def rewrite_query_node(self, state: AgentState) -> dict[str, Any]:
         """Node 3: Reformulate user query using precise financial terminology."""
@@ -292,7 +333,8 @@ class FinancialAgentNodes:
         if not relevant_docs:
             return (
                 "Xin lỗi quý khách, hệ thống chưa tìm thấy văn bản biểu phí hoặc chính sách phù hợp "
-                "với câu hỏi của quý khách. Quý khách vui lòng liên hệ tổng đài MoMo (1900 5454 41) để được hỗ trợ."
+                "với câu hỏi của quý khách trong cơ sở dữ liệu hiện hành. "
+                "Quý khách vui lòng kiểm tra lại câu hỏi hoặc liên hệ bộ phận hỗ trợ tài chính để được giải đáp."
             )
 
         lines: list[str] = []
@@ -325,7 +367,7 @@ class FinancialAgentNodes:
         # Construct numbered document context with source metadata
         context_parts: list[str] = []
         for idx, doc in enumerate(relevant_docs, start=1):
-            src = doc.get("source_file", "Tài liệu MoMo")
+            src = doc.get("source_file", "Tài liệu tài chính")
             sec = doc.get("section_title", "Quy định chung")
             body = doc.get("content", "").strip()
             context_parts.append(f"--- TÀI LIỆU {idx} [Nguồn: {src} - {sec}] ---\n{body}")
@@ -336,7 +378,7 @@ class FinancialAgentNodes:
         if image_context:
             user_prompt += f"Dữ liệu hóa đơn / ảnh đính kèm:\n{image_context}\n\n"
 
-        user_prompt += f"Ngữ cảnh tài liệu chính sách MoMo:\n{formatted_context}\n"
+        user_prompt += f"Ngữ cảnh tài liệu chính sách tài chính:\n{formatted_context}\n"
 
         if hallucination_feedback:
             user_prompt += (
@@ -444,13 +486,10 @@ class FinancialAgentNodes:
         logger.warning(f"[fallback_node] Triggering safe financial fallback for: '{question}'")
 
         safe_message = (
-            "Chào bạn, MoMo-FinBot đã tra cứu quy định và biểu phí trong cơ sở dữ liệu chính sách hiện hành "
-            "nhưng chưa tìm thấy thông tin cụ thể để trả lời chính xác câu hỏi của bạn.\n\n"
-            "Để tránh cung cấp thông tin sai lệch gây ảnh hưởng đến giao dịch tài chính, "
-            "bạn vui lòng liên hệ các kênh hỗ trợ chính thức của MoMo:\n"
-            "- **Tổng đài Chăm sóc Khách hàng 24/7**: `1900 545441` (Cước phí: 1.000 VNĐ / phút).\n"
-            "- **Tính năng Trợ giúp trong ứng dụng**: Mở app MoMo -> Chọn mục `Ví của tôi` -> `Trung tâm trợ giúp` -> `Gửi yêu cầu hỗ trợ`.\n"
-            "- **Email hỗ trợ chính thức**: `hotro@momo.vn`."
+            "Chào bạn, hệ thống FinRAG đã tra cứu quy định và biểu phí trong cơ sở dữ liệu chính sách hiện hành "
+            "nhưng chưa tìm thấy thông tin cụ thể phù hợp để trả lời chính xác câu hỏi của bạn.\n\n"
+            "Để tránh cung cấp thông tin không có căn cứ gây ảnh hưởng đến giao dịch tài chính, "
+            "bạn vui lòng kiểm tra lại câu hỏi hoặc liên hệ bộ phận hỗ trợ chăm sóc khách hàng của đơn vị tài chính / ngân hàng liên quan."
         )
 
         return {
@@ -473,12 +512,12 @@ class FinancialAgentNodes:
             logger.info(f"[Router] {len(relevant_docs)} relevant docs found -> Route to 'generate_answer'")
             return "generate_answer"
 
-        if rewrite_count < self.max_retries:
-            logger.info(f"[Router] No relevant docs found ({rewrite_count}/{self.max_retries} rewrites) -> Route to 'rewrite_query'")
-            return "rewrite_query"
+        if not self.is_llm_online or rewrite_count >= self.max_retries:
+            logger.warning("[Router] No relevant docs found and cannot rewrite offline -> Route to 'fallback_response'")
+            return "fallback_response"
 
-        logger.warning("[Router] Max rewrites reached with 0 relevant docs -> Route to 'fallback_response'")
-        return "fallback_response"
+        logger.info(f"[Router] No relevant docs found ({rewrite_count}/{self.max_retries} rewrites) -> Route to 'rewrite_query'")
+        return "rewrite_query"
 
     def decide_hallucination_route(
         self,

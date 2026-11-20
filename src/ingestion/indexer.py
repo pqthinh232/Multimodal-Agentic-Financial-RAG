@@ -38,21 +38,25 @@ def _patch_portalocker_for_concurrent_readers() -> None:
     """Allow multiple local processes (e.g. FastAPI and Streamlit) to concurrently read local Qdrant storage."""
     try:
         import portalocker
-        if getattr(portalocker, "_momo_safe_patched", False):
+        if getattr(portalocker, "_finrag_safe_patched", False):
             return
         orig_lock = portalocker.lock
 
         def safe_lock(file: Any, flags: Any, **kwargs: Any) -> Any:
             try:
                 return orig_lock(file, flags, **kwargs)
-            except portalocker.exceptions.LockException:
+            except Exception:
                 # Another process holds the lock; allow non-blocking concurrent reader access.
                 return None
 
         portalocker.lock = safe_lock
-        setattr(portalocker, "_momo_safe_patched", True)
+        setattr(portalocker, "_finrag_safe_patched", True)
     except Exception:
         pass
+
+
+# Apply monkey-patch at import time so all local Qdrant clients benefit
+_patch_portalocker_for_concurrent_readers()
 
 
 def get_or_create_local_qdrant_client(storage_path: str | Path) -> QdrantClient:
@@ -67,7 +71,23 @@ def get_or_create_local_qdrant_client(storage_path: str | Path) -> QdrantClient:
 
     _patch_portalocker_for_concurrent_readers()
     Path(storage_path).mkdir(parents=True, exist_ok=True)
-    client = QdrantClient(path=str(storage_path))
+    try:
+        client = QdrantClient(path=str(storage_path))
+    except RuntimeError as rerr:
+        if "already accessed by another instance" in str(rerr).lower():
+            logger.warning(
+                f"Storage at '{storage_path}' locked by another process or stale lock. "
+                "Attempting recovery by clearing lock file..."
+            )
+            lock_path = Path(storage_path) / ".lock"
+            try:
+                if lock_path.exists():
+                    lock_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            client = QdrantClient(path=str(storage_path))
+        else:
+            raise
     _LOCAL_QDRANT_CLIENT_POOL[abs_key] = client
     return client
 
@@ -402,7 +422,7 @@ class QdrantHybridIndexer:
 def main() -> None:
     """CLI entrypoint for executing Qdrant ingestion."""
     parser = argparse.ArgumentParser(
-        description="MoMo-FinBot: Index Vietnamese financial documents into Qdrant Hybrid Collection."
+        description="FinRAG: Index Vietnamese financial documents into Qdrant Hybrid Collection."
     )
     parser.add_argument(
         "--data-dir",

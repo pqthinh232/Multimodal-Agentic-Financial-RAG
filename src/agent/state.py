@@ -50,6 +50,29 @@ class GradeDocument(BaseModel):
     )
 
 
+class ChunkEvaluation(BaseModel):
+    """Individual relevance grading for a single chunk inside a batch evaluation."""
+
+    chunk_index: int = Field(
+        description="Index of the document chunk evaluated (1-based index, e.g. 1, 2, 3, 4)."
+    )
+    binary_score: Literal["yes", "no"] = Field(
+        description="'yes' if the chunk contains relevant financial policy/fee data, 'no' otherwise."
+    )
+    reasoning: str = Field(
+        description="Brief justification in Vietnamese explaining why the chunk is relevant or irrelevant."
+    )
+
+
+class BatchGradeDocuments(BaseModel):
+    """Batch relevance grading evaluating all retrieved candidate chunks in a single LLM invocation."""
+
+    evaluations: list[ChunkEvaluation] = Field(
+        default_factory=list,
+        description="List of relevance assessments corresponding to each candidate chunk.",
+    )
+
+
 class GradeHallucination(BaseModel):
     """Self-RAG faithfulness check evaluating whether generated claims are grounded in source documents."""
 

@@ -1,4 +1,4 @@
-"""FastAPI backend application for MoMo-FinBot multimodal agentic RAG."""
+"""FastAPI backend application for FinRAG multimodal agentic financial RAG."""
 
 from src.api.schemas import (
     AgentTraceStep,

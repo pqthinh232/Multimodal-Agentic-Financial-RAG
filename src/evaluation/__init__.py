@@ -1,4 +1,4 @@
-"""Evaluation package for MoMo-FinBot RAG benchmark and metrics."""
+"""Evaluation package for FinRAG financial RAG benchmark and metrics."""
 
 from src.evaluation.synthetic_data import (
     BenchmarkItem,

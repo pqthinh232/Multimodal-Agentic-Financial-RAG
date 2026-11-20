@@ -10,6 +10,16 @@ Tiêu chí chấm điểm:
 Hãy trả lời khách quan, súc tích và giải thích ngắn gọn bằng tiếng Việt.
 """
 
+BATCH_DOCUMENT_GRADER_SYSTEM_PROMPT = """Bạn là Chuyên gia Thẩm định Tài liệu Tài chính (Financial Document Relevance Grader).
+Nhiệm vụ của bạn là đánh giá đồng thời TẤT CẢ các đoạn trích tài liệu được đánh số [Đoạn 1], [Đoạn 2],... xem từng đoạn có chứa thông tin hữu ích để trả lời câu hỏi của người dùng hay không.
+
+Tiêu chí chấm điểm cho từng đoạn:
+- Cho điểm 'yes': Nếu đoạn tài liệu chứa thông tin trực tiếp hoặc gián tiếp (chính sách, biểu phí, hạn mức, quy trình bồi hoàn, hướng dẫn kỹ thuật eKYC/NFC) liên quan đến câu hỏi.
+- Cho điểm 'no': Nếu đoạn tài liệu hoàn toàn lạc đề hoặc nói về chủ đề tài chính khác không liên quan.
+
+BẮT BUỘC: Đánh giá đầy đủ từng đoạn trích tương ứng với chunk_index (1, 2, 3,...) và kèm lý do ngắn gọn.
+"""
+
 QUERY_REWRITER_SYSTEM_PROMPT = """Bạn là Chuyên gia Ngôn ngữ & Tối ưu hóa Truy vấn Tài chính Ngân hàng (Financial Query Reformulator).
 Nhiệm vụ của bạn là phân tích câu hỏi của người dùng (có thể sử dụng ngôn ngữ giao tiếp, tiếng lóng, viết tắt, ngữ cảnh rời rạc) và viết lại thành một câu truy vấn tìm kiếm chuẩn xác, tối ưu hóa cho hệ thống tìm kiếm kết hợp Hybrid Search (Dense Vector + BM25).
 

@@ -15,6 +15,21 @@
 
 ---
 
+## 🎯 MoMo Talent 2027 (AI Engineering) Job Description Alignment
+
+This project is specifically engineered and documented to satisfy every core technical keyword and requirement of the **MoMo Talent 2027 - Trainee AI Engineering (LLM Agents, NLP & Vision)** program:
+
+| MoMo AI Engineering JD Requirement | Technical Implementation in FinRAG | Codebase Location |
+| :--- | :--- | :--- |
+| **1. RAG Pipelines** (Ingestion, Chunking, Embedding, Retrieval, Re-ranking) | • Table-preserving hierarchical Markdown chunker<br>• Qdrant Hybrid Search: Dense (`vietnamese-bi-encoder`) + Sparse BM25 via RRF<br>• Calibrated Cross-Encoder (`bge-reranker-v2-m3` / `mmarco-mMiniLMv2`) | [`src/ingestion/chunker.py`](src/ingestion/chunker.py)<br>[`src/ingestion/indexer.py`](src/ingestion/indexer.py)<br>[`src/retrieval/hybrid_retriever.py`](src/retrieval/hybrid_retriever.py) |
+| **2. Vision & VLMs** (Document processing, OCR, Image understanding) | • Structured VLM extractor (OpenAI-compatible / Qwen2-VL) parsing transaction screenshots into typed JSON (`transaction_id`, `amount`, `error_code`, `status`)<br>• Fallback OCR heuristics | [`src/multimodal/vision_service.py`](src/multimodal/vision_service.py) |
+| **3. Quality Evaluation & Hallucination Defense** (LLM-as-a-judge, Failure cases, Fixes) | • Automated benchmark over 20 curated Vietnamese financial QA cases<br>• Metrics: Context Precision@4, Context Recall@4, Faithfulness, Refusal Accuracy<br>• Dedicated Failure Case & Root Cause Analysis report | [`src/evaluation/run_eval.py`](src/evaluation/run_eval.py)<br>[`data/eval/benchmark_report.md`](data/eval/benchmark_report.md)<br>[`data/eval/failure_cases.md`](data/eval/failure_cases.md) |
+| **4. Inference Optimization & Serving** (vLLM, Latency, Throughput, TTFT) | • Production Docker deployment profile for vLLM serving (`Qwen2.5-7B-Instruct`)<br>• Profiling script measuring Time-to-First-Token (TTFT), tokens/sec throughput, P50/P95 latency | [`deploy/docker-compose.vllm.yml`](deploy/docker-compose.vllm.yml)<br>[`scripts/benchmark_inference.py`](scripts/benchmark_inference.py) |
+| **5. Agentic Workflows** (LangGraph, State machines, Query reformulation) | • LangGraph Corrective RAG (CRAG) state machine with Batch Document Grading (single LLM call), colloquial Vietnamese query rewriting, Self-RAG auditing, and safe fallback | [`src/agent/state.py`](src/agent/state.py)<br>[`src/agent/nodes.py`](src/agent/nodes.py)<br>[`src/agent/graph.py`](src/agent/graph.py) |
+| **6. Software Engineering & Clean Code** (FastAPI, Streamlit, Docker, Unit Tests) | • Production REST API with lifespan warmup<br>• 3-tab interactive Streamlit dashboard<br>• Zero-Docker laptop-friendly disk mode + unit tests passing in < 2s | [`src/api/main.py`](src/api/main.py)<br>[`ui/app.py`](ui/app.py)<br>[`tests/test_pipeline.py`](tests/test_pipeline.py) |
+
+---
+
 ## 📌 Executive Summary & Architectural Motivation
 
 ### Why Traditional Naive RAG Fails in Vietnamese Financial Services
@@ -182,18 +197,19 @@ python -m src.ingestion.indexer
 
 # 5. Run automated test suites (Phases 1 through 5)
 python tests/test_phase1.py
-python tests/test_phase2.py
-python tests/test_phase3.py
-python tests/test_phase4.py
-python tests/test_phase5.py
+# 5. Run end-to-end pipeline test suite (< 2s on laptop)
+python tests/test_pipeline.py
 
-# 6. Run the RAGAS Benchmark Suite
+# 6. Run the 20-case RAGAS Benchmark Suite (generates benchmark_report.md & failure_cases.md)
 python -m src.evaluation.run_eval --mock
 
-# 7. Start the FastAPI backend
+# 7. (Optional) Benchmark LLM inference serving (TTFT, tokens/sec, P50/P95 latency)
+python scripts/benchmark_inference.py --base-url http://localhost:8000/v1 --concurrency 2
+
+# 8. Start the FastAPI backend
 python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8080 --reload
 
-# 8. Start the Streamlit Dashboard (in a separate terminal)
+# 9. Start the Streamlit Dashboard (in a separate terminal)
 python -m streamlit run ui/app.py
 ```
 
@@ -203,7 +219,9 @@ python -m streamlit run ui/app.py
 
 ```
 .
-├── docker-compose.yml              # Multi-container orchestration (Qdrant, vLLM, API, UI)
+├── docker-compose.yml              # Multi-container orchestration (FastAPI + Streamlit)
+├── deploy/
+│   └── docker-compose.vllm.yml     # Dedicated GPU profile for vLLM serving (Qwen2.5-7B-Instruct)
 ├── Dockerfile.api                  # Container image definition for FastAPI backend
 ├── Dockerfile.ui                   # Container image definition for Streamlit dashboard
 ├── requirements.txt                # Pinned production dependencies
@@ -217,6 +235,7 @@ python -m streamlit run ui/app.py
 │   └── eval/                       # Benchmark dataset and evaluation exports
 │       ├── vietnamese_fin_qa.json  # 20 canonical financial QA pairs (4 categories)
 │       ├── benchmark_report.md     # Publication-grade evaluation comparison report
+│       ├── failure_cases.md        # Comprehensive root-cause failure analysis & fixes
 │       └── benchmark_results.csv   # Granular per-sample benchmark evaluation metrics
 ├── src/
 │   ├── config.py                   # Pydantic BaseSettings loading .env configurations
@@ -224,29 +243,28 @@ python -m streamlit run ui/app.py
 │   │   ├── chunker.py              # Semantic table-preserving document chunker
 │   │   └── indexer.py              # Qdrant hybrid indexer (Dense + BM25 idempotent upsert)
 │   ├── retrieval/
-│   │   ├── hybrid_retriever.py     # Qdrant Prefetch RRF Fusion hybrid retriever
+│   │   ├── hybrid_retriever.py     # Qdrant Prefetch RRF Fusion hybrid retriever (Dense + BM25)
 │   │   └── reranker.py             # BAAI/bge-reranker-v2-m3 sigmoid cross-encoder
 │   ├── multimodal/
 │   │   └── vision_service.py       # VLM / OCR financial receipt information extraction
 │   ├── agent/
 │   │   ├── state.py                # LangGraph AgentState TypedDict and Pydantic schemas
-│   │   ├── prompts.py              # Vietnamese customer support system prompts
-│   │   ├── nodes.py                # Corrective RAG state machine nodes
+│   │   ├── prompts.py              # Vietnamese customer support & batch grader system prompts
+│   │   ├── nodes.py                # CRAG nodes with single-call Batch Document Grading
 │   │   └── graph.py                # StateGraph assembly with Langfuse callback handler
 │   ├── api/
 │   │   ├── schemas.py              # Strict FastAPI request/response Pydantic models
 │   │   └── main.py                 # Production FastAPI app with REST, SSE & Lifespan
 │   └── evaluation/
+│       ├── dataset.py              # 20 curated Vietnamese financial QA test cases
 │       ├── synthetic_data.py       # Benchmark generator and schema validator
 │       └── run_eval.py             # RAGAS metrics & latency comparison runner
+├── scripts/
+│   └── benchmark_inference.py      # TTFT, throughput (tokens/sec), and concurrency profiler
 ├── ui/
 │   └── app.py                      # Multi-tab Streamlit dashboard with Agent Trace
 └── tests/
-    ├── test_phase1.py              # Chunker, Indexer, and Reranker test suite
-    ├── test_phase2.py              # LangGraph CRAG and Self-RAG state graph test suite
-    ├── test_phase3.py              # Vision OCR service & Multimodal LangGraph test suite
-    ├── test_phase4.py              # FastAPI endpoints & SSE streaming test suite
-    └── test_phase5.py              # Benchmark generator and RAGAS metrics test suite
+    └── test_pipeline.py            # Fast-running unit test suite (< 2s)
 ```
 
 ---

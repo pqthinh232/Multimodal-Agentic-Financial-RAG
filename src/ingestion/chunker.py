@@ -328,3 +328,7 @@ class VietnameseDocumentChunker:
             f"Total {len(all_chunks)} chunks generated from {len(files)} documents."
         )
         return all_chunks
+
+    chunk_text = split_text
+    chunk_file = split_file
+    chunk_directory = split_directory

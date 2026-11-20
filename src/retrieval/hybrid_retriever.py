@@ -292,3 +292,50 @@ class HybridFinancialRetriever:
         """Convenience method returning reranked documents directly."""
         docs, _ = self.retrieve_and_rerank(query=query, top_k=top_k, final_k=final_k)
         return docs
+
+    def retrieve_dense_only(
+        self,
+        query: str,
+        top_k: int = 4,
+    ) -> tuple[list[dict[str, Any]], float]:
+        """Baseline retrieval querying only dense semantic embeddings (no sparse BM25, no reranker).
+
+        Used as the Baseline Naive RAG comparison in the benchmarking suite.
+        """
+        if not query or not query.strip():
+            return [], 0.0
+
+        start_time = time.perf_counter()
+        dense_vec = self.dense_model.encode(
+            query,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+            convert_to_numpy=True,
+        ).tolist()
+
+        try:
+            response = self.client.query_points(
+                collection_name=self.collection_name,
+                query=dense_vec,
+                using="dense",
+                limit=top_k,
+                with_payload=True,
+            )
+        except Exception as exc:
+            logger.error(f"Error querying dense points: {exc}")
+            return [], 0.0
+
+        retrieval_latency_ms = (time.perf_counter() - start_time) * 1000.0
+        candidates: list[dict[str, Any]] = []
+        for point in response.points:
+            payload = point.payload or {}
+            candidates.append({
+                "doc_id": payload.get("doc_id", str(point.id)),
+                "content": payload.get("content", ""),
+                "source_file": payload.get("source_file", "unknown.md"),
+                "section_title": payload.get("section_title", ""),
+                "score": float(point.score) if point.score is not None else 0.0,
+                "metadata": payload,
+            })
+
+        return candidates, retrieval_latency_ms

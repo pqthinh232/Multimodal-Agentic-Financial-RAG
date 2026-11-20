@@ -76,8 +76,19 @@ class FinancialVisionService:
         self.settings = settings or get_settings()
         self.model_name = self.settings.vlm_model_name
 
+        has_openai = bool(
+            self.settings.openai_api_key
+            and not self.settings.openai_api_key.startswith("sk-placeholder")
+        )
+
         if openai_client is not None:
             self.client = openai_client
+        elif has_openai:
+            self.client = OpenAI(
+                api_key=self.settings.openai_api_key,
+                timeout=self.settings.llm_request_timeout,
+            )
+            self.model_name = "gpt-4o-mini"
         else:
             self.client = OpenAI(
                 base_url=self.settings.vlm_base_url,

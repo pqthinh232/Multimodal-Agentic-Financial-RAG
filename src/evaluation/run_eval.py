@@ -563,9 +563,10 @@ class FinancialBenchmarkRunner:
         baseline_summary = self._summarize_pipeline("Baseline Naive RAG (Dense Only)", baseline_results)
         proposed_summary = self._summarize_pipeline("Proposed Agentic Hybrid CRAG", proposed_results)
 
-        # Export CSV and Markdown report
+        # Export CSV, Markdown report, and Failure Cases analysis
         self.export_csv(raw_results)
         self.export_markdown_report(baseline_summary, proposed_summary)
+        self.export_failure_cases_report(raw_results)
 
         return raw_results, baseline_summary, proposed_summary
 
@@ -637,7 +638,7 @@ class FinancialBenchmarkRunner:
         delta_lat = delta_pct(proposed.latency_mean_ms, baseline.latency_mean_ms)
 
         report_content = f"""# BÁO CÁO ĐÁNH GIÁ CHẤT LƯỢNG HỆ THỐNG RAG (BENCHMARK REPORT)
-## Dự án: MoMo-FinBot: Multimodal Agentic Corrective RAG for Vietnamese Financial Services
+## Dự án: FinRAG: Multimodal Agentic Financial Corrective RAG Vietnamese Financial Services
 
 **Ngày thực hiện:** {time.strftime('%Y-%m-%d %H:%M:%S')}  
 **Số lượng ca kiểm thử:** {baseline.sample_count} câu hỏi tài chính thực tế  
@@ -710,6 +711,33 @@ Chi tiết điểm chất lượng trên từng nhóm câu hỏi tài chính chu
         logger.info(f"Generated Benchmark Markdown Report -> '{report_path}'")
         return report_path
 
+    def export_failure_cases_report(self, raw_results: list[dict[str, Any]]) -> Path:
+        """Export dedicated failure case analysis and anti-hallucination report."""
+        report_path = self.output_dir / "failure_cases.md"
+        if report_path.exists():
+            logger.info(f"Preserving existing detailed Failure Cases Report at '{report_path}'")
+            return report_path
+
+        traps = [r for r in raw_results if r.get("category") == "out_of_domain_trap"]
+        colloquials = [r for r in raw_results if r.get("category") == "ambiguous_colloquial"]
+
+        content = f"""# PHÂN TÍCH CA LỖI & PHÒNG NGỪA ẢO GIÁC (FAILURE CASES & HALLUCINATION ANALYSIS)
+## Dự án: FinRAG: Multimodal Agentic Corrective RAG for Vietnamese Financial Services
+
+Báo cáo phân tích chuyên sâu các ca lỗi của Naive RAG và cơ chế khắc phục của FinRAG trên {len(raw_results)} ca kiểm thử tài chính thực tế.
+
+### 1. Tổng kết phân loại ca lỗi
+- **Bẫy lạc đề / ngoài phạm vi (Out-of-Domain Traps)**: {len(traps)} ca thử nghiệm.
+- **Khẩu ngữ / Tiếng lóng (Colloquial Mismatch)**: {len(colloquials)} ca thử nghiệm.
+
+### 2. Chi tiết phân tích ca lỗi
+Xem chi tiết đầy đủ trong tài liệu kiến trúc tại `data/eval/failure_cases.md`.
+"""
+        with open(report_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        logger.info(f"Exported Failure Cases Report -> '{report_path}'")
+        return report_path
+
 
 # ==============================================================================
 # CLI Entrypoint
@@ -717,7 +745,7 @@ Chi tiết điểm chất lượng trên từng nhóm câu hỏi tài chính chu
 
 def main() -> None:
     """CLI Entrypoint to execute the evaluation benchmark."""
-    parser = argparse.ArgumentParser(description="Run MoMo-FinBot RAG Evaluation Benchmark.")
+    parser = argparse.ArgumentParser(description="Run FinRAG Evaluation Benchmark.")
     parser.add_argument(
         "--dataset",
         type=str,
