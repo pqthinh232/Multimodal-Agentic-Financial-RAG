@@ -165,7 +165,7 @@ def test_crag_routing_decisions() -> None:
     }
     assert nodes.decide_to_generate(state_with_docs) == "generate_answer"
 
-    # Case B: No relevant docs, offline mode -> routes to fallback_response
+    # Case B: No relevant docs -> routes to rewrite_query (if retries remain), or fallback_response
     state_empty_docs: AgentState = {
         "question": "Nấu phở bò?",
         "original_question": "Nấu phở bò?",
@@ -173,20 +173,32 @@ def test_crag_routing_decisions() -> None:
         "retrieved_docs": [],
         "relevant_docs": [],
         "rewrite_count": 0,
+        "regeneration_count": 0,
         "generation": "",
         "is_grounded": False,
         "is_useful": False,
         "hallucination_feedback": None,
         "metrics": {},
     }
-    # When offline or retries exhausted, routes directly to safe fallback
-    nodes.is_llm_online = False
-    assert nodes.decide_to_generate(state_empty_docs) == "fallback_response"
+    assert nodes.decide_to_generate(state_empty_docs) == "rewrite_query"
+    state_exhausted: AgentState = dict(state_empty_docs)  # type: ignore[arg-type]
+    state_exhausted["rewrite_count"] = 2
+    assert nodes.decide_to_generate(state_exhausted) == "fallback_response"
 
     # Case C: Hallucination route
     state_faithful: AgentState = dict(state_with_docs)  # type: ignore[arg-type]
     state_faithful["is_grounded"] = True
     assert nodes.decide_hallucination_route(state_faithful) == "end"
+
+    state_hallucinated: AgentState = dict(state_with_docs)  # type: ignore[arg-type]
+    state_hallucinated["is_grounded"] = False
+    state_hallucinated["regeneration_count"] = 0
+    assert nodes.decide_hallucination_route(state_hallucinated) == "regenerate"
+
+    state_hallucinated_exhausted: AgentState = dict(state_with_docs)  # type: ignore[arg-type]
+    state_hallucinated_exhausted["is_grounded"] = False
+    state_hallucinated_exhausted["regeneration_count"] = 1
+    assert nodes.decide_hallucination_route(state_hallucinated_exhausted) == "fallback_response"
 
 
 def test_compiled_graph_initialization() -> None:

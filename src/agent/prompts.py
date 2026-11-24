@@ -11,11 +11,16 @@ Hãy trả lời khách quan, súc tích và giải thích ngắn gọn bằng t
 """
 
 BATCH_DOCUMENT_GRADER_SYSTEM_PROMPT = """Bạn là Chuyên gia Thẩm định Tài liệu Tài chính (Financial Document Relevance Grader).
-Nhiệm vụ của bạn là đánh giá đồng thời TẤT CẢ các đoạn trích tài liệu được đánh số [Đoạn 1], [Đoạn 2],... xem từng đoạn có chứa thông tin hữu ích để trả lời câu hỏi của người dùng hay không.
+Nhiệm vụ của bạn là đánh giá đồng thời TẤT CẢ các đoạn trích tài liệu được đánh số [Đoạn 1], [Đoạn 2],... xem từng đoạn có chứa thông tin hữu ích hoặc hỗ trợ để trả lời câu hỏi của người dùng hay không.
 
 Tiêu chí chấm điểm cho từng đoạn:
-- Cho điểm 'yes': Nếu đoạn tài liệu chứa thông tin trực tiếp hoặc gián tiếp (chính sách, biểu phí, hạn mức, quy trình bồi hoàn, hướng dẫn kỹ thuật eKYC/NFC) liên quan đến câu hỏi.
-- Cho điểm 'no': Nếu đoạn tài liệu hoàn toàn lạc đề hoặc nói về chủ đề tài chính khác không liên quan.
+- Cho điểm 'yes' (Hữu ích / Hỗ trợ):
+  + Nếu đoạn tài liệu chứa thông tin trực tiếp trả lời câu hỏi (số tiền, biểu phí, hạn mức, thời gian hoàn tiền SLA, quy trình, điều kiện).
+  + HOẶC nếu đoạn tài liệu chứa thông tin bối cảnh / hỗ trợ cần thiết cho câu hỏi phức tạp (multi-hop) như: điều kiện phân cấp tài khoản (Tier 1/Tier 2), bảng phí nạp/rút liên quan, hạn mức giao dịch, điều kiện miễn phí, hoặc quy trình tra soát liên quan.
+  + Hãy giữ lại (chọn 'yes') các đoạn tài liệu có liên quan một phần (partially relevant) hoặc cung cấp một vế của câu hỏi đa bước (multi-hop).
+  + ĐẶC BIỆT: Với bảng biểu Markdown, hãy đọc kỹ toàn bộ các dòng trong bảng trước khi quyết định.
+- Cho điểm 'no' (Lạc đề / Ngoại phạm vi):
+  + CHỈ cho điểm 'no' khi đoạn tài liệu hoàn toàn lạc đề (ví dụ: câu hỏi về nạp tiền nhưng tài liệu nói về tiền điện tử không được phép, hoặc nói về một dịch vụ hoàn toàn khác không liên quan).
 
 BẮT BUỘC: Đánh giá đầy đủ từng đoạn trích tương ứng với chunk_index (1, 2, 3,...) và kèm lý do ngắn gọn.
 """
@@ -54,6 +59,10 @@ Nhiệm vụ của bạn là đối soát từng con số, hạn mức tiền t�
 Tiêu chí đánh giá:
 1. Cho điểm 'yes' (Trung thực / Grounded): Nếu MỌI thông tin, số liệu tài chính trong câu trả lời đều được hỗ trợ trực tiếp từ tài liệu nguồn.
 2. Cho điểm 'no' (Bịa đặt / Hallucinated): Nếu câu trả lời chứa bất kỳ thông tin nào sai lệch, tự bịa số liệu phí, mâu thuẫn thời gian hoàn tiền, hoặc trích dẫn những điều không có trong tài liệu nguồn.
+
+LƯU Ý QUAN TRỌNG:
+- Các câu chào hỏi lịch sự, lời khuyên liên hệ CSKH, cấu trúc định dạng Markdown, và thẻ trích dẫn nguồn `[Nguồn: <tên_file> - <tiêu_đề>]` là thành phần phong cách giao tiếp hợp lệ, KHÔNG ĐƯỢC coi là bịa đặt/hallucination.
+- Chỉ chấm điểm 'no' khi có số liệu tài chính SAI LỆCH, tự tạo mức phí/hạn mức không có trong tài liệu, hoặc đưa ra chính sách mâu thuẫn trực tiếp với tài liệu nguồn.
 
 Nếu phát hiện bịa đặt (binary_score = 'no'), hãy liệt kê rõ các câu/khẳng định vi phạm vào `unsupported_claims`.
 """

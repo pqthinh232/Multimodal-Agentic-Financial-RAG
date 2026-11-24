@@ -14,12 +14,39 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import os
 import statistics
+import sys
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 from loguru import logger
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.config import get_settings
+
+
+def update_latest_metrics(key: str, data: dict[str, Any]) -> None:
+    """Save component benchmark results into data/eval/latest_metrics.json."""
+    metrics_path = PROJECT_ROOT / "data" / "eval" / "latest_metrics.json"
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict[str, Any] = {}
+    if metrics_path.exists():
+        try:
+            with open(metrics_path, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+        except Exception:
+            existing = {}
+    existing[key] = data
+    existing["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    with open(metrics_path, "w", encoding="utf-8") as f:
+        json.dump(existing, f, ensure_ascii=False, indent=2)
 
 
 async def benchmark_single_stream(
@@ -200,16 +227,38 @@ async def run_benchmark(
     print(f"Per-Stream Generation Speed: {mean_tps:.2f} tokens/second")
     print("=" * 70)
 
+    # Save to single source of truth latest_metrics.json
+    summary_data = {
+        "model": model,
+        "endpoint": base_url,
+        "total_requests": len(successful),
+        "system_throughput_tps": round(system_throughput, 2),
+        "mean_tps_per_stream": round(mean_tps, 2),
+        "ttft_ms": {
+            "mean": round(mean_ttft, 2),
+            "p50": round(p50_ttft, 2),
+            "p95": round(p95_ttft, 2),
+        },
+        "latency_ms": {
+            "mean": round(mean_lat, 2),
+            "p50": round(p50_lat, 2),
+            "p95": round(p95_lat, 2),
+        },
+    }
+    update_latest_metrics("inference_profiling", summary_data)
+    print("Updated inference profiling metrics in 'data/eval/latest_metrics.json'")
+
 
 def main() -> None:
     """CLI entrypoint."""
+    settings = get_settings()
     parser = argparse.ArgumentParser(description="Profile TTFT and throughput of vLLM / OpenAI endpoints.")
-    parser.add_argument("--base-url", type=str, default="http://localhost:8000/v1", help="Base URL of OpenAI-compatible API.")
-    parser.add_argument("--api-key", type=str, default="EMPTY", help="API Key (default: EMPTY for vLLM).")
-    parser.add_argument("--model", type=str, default="Qwen/Qwen2.5-7B-Instruct", help="Target model identifier.")
-    parser.add_argument("--concurrency", type=int, default=2, help="Parallel concurrency level (default: 2).")
+    parser.add_argument("--base-url", type=str, default=settings.llm_base_url, help="Base URL of OpenAI-compatible API.")
+    parser.add_argument("--api-key", type=str, default=settings.llm_api_key, help="API Key.")
+    parser.add_argument("--model", type=str, default=settings.llm_model_name, help="Target model identifier.")
+    parser.add_argument("--concurrency", type=int, default=1, help="Parallel concurrency level (default: 1 for free-tier).")
     parser.add_argument("--max-tokens", type=int, default=256, help="Max generated tokens per stream.")
-    parser.add_argument("--num-requests", type=int, default=6, help="Number of test requests to run.")
+    parser.add_argument("--num-requests", type=int, default=5, help="Number of test requests to run.")
 
     args = parser.parse_args()
 

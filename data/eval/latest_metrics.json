@@ -1,0 +1,273 @@
+{
+  "vision_evaluation": {
+    "engine_name": "VLM (gemini-2.5-flash)",
+    "total_images": 5,
+    "field_accuracies": {
+      "transaction_id": 100.0,
+      "amount": 100.0,
+      "status": 100.0,
+      "error_code": 100.0
+    },
+    "overall_exact_match_pct": 100.0,
+    "mean_latency_ms": 5987.24,
+    "detailed_results": [
+      {
+        "filename": "receipt_01_success.png",
+        "transaction_id_match": 1,
+        "amount_match": 1,
+        "status_match": 1,
+        "error_code_match": 1,
+        "all_fields_exact": 1,
+        "latency_ms": 6034.28,
+        "extraction_source": "vlm",
+        "extracted": {
+          "transaction_id": "MOMO2026111501",
+          "amount": "500.000 đ",
+          "timestamp": "15/11/2026 14:32:05",
+          "status": "Thành công",
+          "error_code": null,
+          "raw_text_summary": "MoMo Financial Services. Giao dịch thành công. Số tiền: 500.000 đ. Mã giao dịch (Transaction ID): MOMO2026111501. Thời gian: 14:32:05 15/11/2026. Trạng thái: Thành công. Người gửi: NGUYEN VAN A. Người nhận / Dịch vụ: TRAN THI B (0987***321). Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+          "extraction_source": "vlm"
+        }
+      },
+      {
+        "filename": "receipt_02_timeout.png",
+        "transaction_id_match": 1,
+        "amount_match": 1,
+        "status_match": 1,
+        "error_code_match": 1,
+        "all_fields_exact": 1,
+        "latency_ms": 5145.62,
+        "extraction_source": "vlm",
+        "extracted": {
+          "transaction_id": "FT2411009182",
+          "amount": "2.000.000 VND",
+          "timestamp": "15/11/2026 09:15:30",
+          "status": "Thất bại",
+          "error_code": "ERR_TRANSFER_TIMEOUT",
+          "raw_text_summary": "MoMo Financial Services. Giao dịch gián đoạn (TIMEOUT). Số tiền: 2.000.000 VND. Mã giao dịch (Transaction ID): FT2411009182. Thời gian: 09:15:30 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_TRANSFER_TIMEOUT. Người gửi: LE HOANG C. Người nhận / Dịch vụ: TK VCB0071000***89. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+          "extraction_source": "vlm"
+        }
+      },
+      {
+        "filename": "receipt_03_limit_exceeded.png",
+        "transaction_id_match": 1,
+        "amount_match": 1,
+        "status_match": 1,
+        "error_code_match": 1,
+        "all_fields_exact": 1,
+        "latency_ms": 6711.96,
+        "extraction_source": "vlm",
+        "extracted": {
+          "transaction_id": "MOMO2026111503",
+          "amount": "15.000.000 đ",
+          "timestamp": "15/11/2026 11:45:12",
+          "status": "Thất bại",
+          "error_code": "ERR_LIMIT_2345",
+          "raw_text_summary": "MoMo Financial Services. VAY TIỀN MỌC SINH TRỌC HỌC. Số tiền: 15.000.000 đ. Mã giao dịch (Transaction ID): MOMO2026111503. Thời gian: 11:45:12 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_LIMIT_2345. Người gửi: PHẠM THỊ D. Người nhận / Dịch vụ: CÔNG TY TNHH ABC. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+          "extraction_source": "vlm"
+        }
+      },
+      {
+        "filename": "receipt_04_napas_pending.png",
+        "transaction_id_match": 1,
+        "amount_match": 1,
+        "status_match": 1,
+        "error_code_match": 1,
+        "all_fields_exact": 1,
+        "latency_ms": 6179.94,
+        "extraction_source": "vlm",
+        "extracted": {
+          "transaction_id": "NAPAS2026111504",
+          "amount": "1.500.000 VND",
+          "timestamp": "15/11/2026 16:20:00",
+          "status": "Đang xử lý",
+          "error_code": "ERR_NAPAS_PENDING",
+          "raw_text_summary": "MoMo Financial Services. Giao dịch đang xử lý (NAPAS 247). Số tiền: 1.500.000 VND. Mã giao dịch (Transaction ID): NAPAS2026111504. Thời gian: 16:20:00 15/11/2026. Trạng thái: Đang xử lý. Mã lỗi (Error Code): ERR_NAPAS_PENDING. Người gửi: HOANG MINH E. Người nhận / Dịch vụ BIDV - 1201000***45. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+          "extraction_source": "vlm"
+        }
+      },
+      {
+        "filename": "receipt_05_fee_overlimit.png",
+        "transaction_id_match": 1,
+        "amount_match": 1,
+        "status_match": 1,
+        "error_code_match": 1,
+        "all_fields_exact": 1,
+        "latency_ms": 5864.4,
+        "extraction_source": "vlm",
+        "extracted": {
+          "transaction_id": "MOMO2026111505",
+          "amount": "35.000.000 đ",
+          "timestamp": "15/11/2026 20:05:18",
+          "status": "Thất bại",
+          "error_code": "ERR_FEE_TIER1_EXCEED",
+          "raw_text_summary": "MoMo Financial Services. TÀI CHÍNH DO VIỆT THÂN MỘC TIER 1. Số tiền: 35.000.000 đ. Mã giao dịch (Transaction ID): MOMO2026111505. Thời gian: 20:05:18 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_FEE_TIER1_EXCEED. Người gửi: VU DINH F. Người nhận / Dịch vụ: Rút về Ngân hàng liên kết. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+          "extraction_source": "vlm"
+        }
+      }
+    ]
+  },
+  "timestamp": "2026-11-24 09:21:35",
+  "reranker_threshold_ablation": {
+    "0.30": {
+      "precision": 0.9347,
+      "recall": 0.9014,
+      "f1": 0.9178,
+      "trap_rejection": 0.0
+    },
+    "0.45": {
+      "precision": 0.9347,
+      "recall": 0.9014,
+      "f1": 0.9178,
+      "trap_rejection": 0.0
+    },
+    "0.50": {
+      "precision": 0.9347,
+      "recall": 0.9014,
+      "f1": 0.9178,
+      "trap_rejection": 0.0
+    },
+    "0.58": {
+      "precision": 0.75,
+      "recall": 0.6564,
+      "f1": 0.7001,
+      "trap_rejection": 0.5
+    },
+    "0.65": {
+      "precision": 0.5417,
+      "recall": 0.4722,
+      "f1": 0.5046,
+      "trap_rejection": 0.625
+    }
+  },
+  "overall_benchmark": {
+    "baseline": {
+      "context_precision": 0.9097,
+      "context_recall": 0.8877,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7708,
+      "trap_refusal_accuracy": 0.375,
+      "latency_mean_ms": 2963.2,
+      "latency_p50_ms": 2095.24,
+      "latency_p95_ms": 7328.63
+    },
+    "proposed": {
+      "context_precision": 0.9833,
+      "context_recall": 0.8544,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8937,
+      "trap_refusal_accuracy": 0.875,
+      "latency_mean_ms": 21957.11,
+      "latency_p50_ms": 13780.67,
+      "latency_p95_ms": 69429.88
+    },
+    "deltas": {
+      "context_precision": "+8.1%",
+      "context_recall": "-3.8%",
+      "faithfulness": "+0.0%",
+      "answer_relevancy": "+15.9%",
+      "trap_refusal_accuracy": "+133.3%",
+      "latency_mean": "+641.0%"
+    }
+  },
+  "category_breakdown": {
+    "direct_lookup": {
+      "baseline": {
+        "context_precision": 0.96875,
+        "context_recall": 0.927972972972973,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.74375,
+        "latency_mean_ms": 2312.50625
+      },
+      "proposed": {
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "latency_mean_ms": 27657.75875
+      }
+    },
+    "ambiguous_colloquial": {
+      "baseline": {
+        "context_precision": 0.7791666666666667,
+        "context_recall": 0.8577220413857243,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.875,
+        "latency_mean_ms": 3086.2574999999997
+      },
+      "proposed": {
+        "context_precision": 0.95,
+        "context_recall": 0.7570826917537095,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.91875,
+        "latency_mean_ms": 11974.19125
+      }
+    },
+    "multi_hop": {
+      "baseline": {
+        "context_precision": 0.98125,
+        "context_recall": 0.877487889095032,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.6937500000000001,
+        "latency_mean_ms": 3607.96875
+      },
+      "proposed": {
+        "context_precision": 1.0,
+        "context_recall": 0.806110853432282,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7625,
+        "latency_mean_ms": 29146.6075
+      }
+    },
+    "out_of_domain_trap": {
+      "baseline": {
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "faithfulness": 0.48124999999999996,
+        "answer_relevancy": 0.0,
+        "trap_refusal_accuracy": 0.375,
+        "latency_mean_ms": 2846.0875
+      },
+      "proposed": {
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "faithfulness": 0.85625,
+        "answer_relevancy": 0.0,
+        "trap_refusal_accuracy": 0.875,
+        "latency_mean_ms": 19049.87625
+      }
+    }
+  },
+  "batch_grading": {
+    "sequential_4_chunks_ms": 7987.03,
+    "batch_single_call_ms": 2141.6,
+    "reduction_pct": 73.2
+  },
+  "experimental_setup": {
+    "generator_model": "gemini-3.1-flash-lite",
+    "judge_model": "gemini-3.1-flash-lite (LLM-as-a-Judge)",
+    "dense_embedding_model": "bkai-foundation-models/vietnamese-bi-encoder",
+    "sparse_embedding_model": "Qdrant/bm25",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "reranker_threshold": 0.45,
+    "device": "Google AI Studio API / Local CPU Embeddings"
+  },
+  "inference_profiling": {
+    "model": "gemini-3.1-flash-lite",
+    "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "total_requests": 5,
+    "system_throughput_tps": 4.54,
+    "mean_tps_per_stream": 19.27,
+    "ttft_ms": {
+      "mean": 1825.77,
+      "p50": 1151.71,
+      "p95": 3266.76
+    },
+    "latency_ms": {
+      "mean": 2425.13,
+      "p50": 1926.98,
+      "p95": 3970.84
+    }
+  }
+}

@@ -131,10 +131,10 @@ class CrossEncoderReranker:
             logger.debug("Empty document list passed to CrossEncoderReranker.")
             return [], 0.0
 
-        # Construct (query, text) pairs for cross-encoder scoring
+        # Construct (query, text) pairs for cross-encoder scoring (truncated to 512 chars for fast CPU inference)
         pairs: list[tuple[str, str]] = []
         for doc in documents:
-            content = doc.get("content", "")
+            content = doc.get("content", "")[:500]
             pairs.append((query, content))
 
         start_time = time.perf_counter()

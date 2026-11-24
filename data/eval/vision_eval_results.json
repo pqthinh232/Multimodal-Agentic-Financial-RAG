@@ -1,0 +1,109 @@
+{
+  "engine_name": "VLM (gemini-2.5-flash)",
+  "total_images": 5,
+  "field_accuracies": {
+    "transaction_id": 100.0,
+    "amount": 100.0,
+    "status": 100.0,
+    "error_code": 100.0
+  },
+  "overall_exact_match_pct": 100.0,
+  "mean_latency_ms": 5987.24,
+  "detailed_results": [
+    {
+      "filename": "receipt_01_success.png",
+      "transaction_id_match": 1,
+      "amount_match": 1,
+      "status_match": 1,
+      "error_code_match": 1,
+      "all_fields_exact": 1,
+      "latency_ms": 6034.28,
+      "extraction_source": "vlm",
+      "extracted": {
+        "transaction_id": "MOMO2026111501",
+        "amount": "500.000 đ",
+        "timestamp": "15/11/2026 14:32:05",
+        "status": "Thành công",
+        "error_code": null,
+        "raw_text_summary": "MoMo Financial Services. Giao dịch thành công. Số tiền: 500.000 đ. Mã giao dịch (Transaction ID): MOMO2026111501. Thời gian: 14:32:05 15/11/2026. Trạng thái: Thành công. Người gửi: NGUYEN VAN A. Người nhận / Dịch vụ: TRAN THI B (0987***321). Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+        "extraction_source": "vlm"
+      }
+    },
+    {
+      "filename": "receipt_02_timeout.png",
+      "transaction_id_match": 1,
+      "amount_match": 1,
+      "status_match": 1,
+      "error_code_match": 1,
+      "all_fields_exact": 1,
+      "latency_ms": 5145.62,
+      "extraction_source": "vlm",
+      "extracted": {
+        "transaction_id": "FT2411009182",
+        "amount": "2.000.000 VND",
+        "timestamp": "15/11/2026 09:15:30",
+        "status": "Thất bại",
+        "error_code": "ERR_TRANSFER_TIMEOUT",
+        "raw_text_summary": "MoMo Financial Services. Giao dịch gián đoạn (TIMEOUT). Số tiền: 2.000.000 VND. Mã giao dịch (Transaction ID): FT2411009182. Thời gian: 09:15:30 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_TRANSFER_TIMEOUT. Người gửi: LE HOANG C. Người nhận / Dịch vụ: TK VCB0071000***89. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+        "extraction_source": "vlm"
+      }
+    },
+    {
+      "filename": "receipt_03_limit_exceeded.png",
+      "transaction_id_match": 1,
+      "amount_match": 1,
+      "status_match": 1,
+      "error_code_match": 1,
+      "all_fields_exact": 1,
+      "latency_ms": 6711.96,
+      "extraction_source": "vlm",
+      "extracted": {
+        "transaction_id": "MOMO2026111503",
+        "amount": "15.000.000 đ",
+        "timestamp": "15/11/2026 11:45:12",
+        "status": "Thất bại",
+        "error_code": "ERR_LIMIT_2345",
+        "raw_text_summary": "MoMo Financial Services. VAY TIỀN MỌC SINH TRỌC HỌC. Số tiền: 15.000.000 đ. Mã giao dịch (Transaction ID): MOMO2026111503. Thời gian: 11:45:12 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_LIMIT_2345. Người gửi: PHẠM THỊ D. Người nhận / Dịch vụ: CÔNG TY TNHH ABC. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+        "extraction_source": "vlm"
+      }
+    },
+    {
+      "filename": "receipt_04_napas_pending.png",
+      "transaction_id_match": 1,
+      "amount_match": 1,
+      "status_match": 1,
+      "error_code_match": 1,
+      "all_fields_exact": 1,
+      "latency_ms": 6179.94,
+      "extraction_source": "vlm",
+      "extracted": {
+        "transaction_id": "NAPAS2026111504",
+        "amount": "1.500.000 VND",
+        "timestamp": "15/11/2026 16:20:00",
+        "status": "Đang xử lý",
+        "error_code": "ERR_NAPAS_PENDING",
+        "raw_text_summary": "MoMo Financial Services. Giao dịch đang xử lý (NAPAS 247). Số tiền: 1.500.000 VND. Mã giao dịch (Transaction ID): NAPAS2026111504. Thời gian: 16:20:00 15/11/2026. Trạng thái: Đang xử lý. Mã lỗi (Error Code): ERR_NAPAS_PENDING. Người gửi: HOANG MINH E. Người nhận / Dịch vụ BIDV - 1201000***45. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+        "extraction_source": "vlm"
+      }
+    },
+    {
+      "filename": "receipt_05_fee_overlimit.png",
+      "transaction_id_match": 1,
+      "amount_match": 1,
+      "status_match": 1,
+      "error_code_match": 1,
+      "all_fields_exact": 1,
+      "latency_ms": 5864.4,
+      "extraction_source": "vlm",
+      "extracted": {
+        "transaction_id": "MOMO2026111505",
+        "amount": "35.000.000 đ",
+        "timestamp": "15/11/2026 20:05:18",
+        "status": "Thất bại",
+        "error_code": "ERR_FEE_TIER1_EXCEED",
+        "raw_text_summary": "MoMo Financial Services. TÀI CHÍNH DO VIỆT THÂN MỘC TIER 1. Số tiền: 35.000.000 đ. Mã giao dịch (Transaction ID): MOMO2026111505. Thời gian: 20:05:18 15/11/2026. Trạng thái: Thất bại. Mã lỗi (Error Code): ERR_FEE_TIER1_EXCEED. Người gửi: VU DINH F. Người nhận / Dịch vụ: Rút về Ngân hàng liên kết. Hotline CSKH MoMo: 1900 545 441 (Hỗ trợ 24/7). Chính sách tra soát & hoàn tiền tuân thủ NHNN.",
+        "extraction_source": "vlm"
+      }
+    }
+  ]
+}

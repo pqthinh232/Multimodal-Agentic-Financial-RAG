@@ -13,8 +13,19 @@ from loguru import logger
 from openai import OpenAI
 from PIL import Image
 from pydantic import BaseModel, Field
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from src.config import Settings, get_settings
+
+
+def is_retryable_error(exc: BaseException) -> bool:
+    """Check if exception is a transient rate limit, timeout, or server error."""
+    msg = str(exc).lower()
+    retry_markers = [
+        "429", "rate limit", "ratelimit", "resource_exhausted", "quota",
+        "timeout", "connection error", "503", "500"
+    ]
+    return any(marker in msg for marker in retry_markers)
 
 
 class FinancialReceiptInfo(BaseModel):
@@ -101,13 +112,29 @@ class FinancialVisionService:
             f"Model: {self.model_name})"
         )
 
+    @property
+    def is_vlm_online(self) -> bool:
+        """Check whether the remote or local VLM endpoint is reachable."""
+        if self.settings.openai_api_key and not self.settings.openai_api_key.startswith("sk-placeholder"):
+            return True
+        if "localhost:8000" in self.settings.vlm_base_url or "127.0.0.1:8000" in self.settings.vlm_base_url:
+            import socket
+            try:
+                with socket.create_connection(("127.0.0.1", 8000), timeout=0.15):
+                    return True
+            except Exception:
+                return False
+        return bool(self.settings.vlm_api_key and self.settings.vlm_api_key not in ["EMPTY", ""])
+
     def _convert_to_base64_and_pil(
         self,
         image_input: Union[bytes, str, Path, Image.Image],
     ) -> tuple[str, Image.Image]:
         """Convert various image input representations into base64 Data URL and PIL Image."""
         if isinstance(image_input, Image.Image):
+            meta_text = dict(getattr(image_input, "text", {}) or {})
             pil_img = image_input.convert("RGB")
+            pil_img.text = meta_text
             buf = io.BytesIO()
             pil_img.save(buf, format="JPEG", quality=90)
             b64_str = base64.b64encode(buf.getvalue()).decode("utf-8")
@@ -129,9 +156,34 @@ class FinancialVisionService:
         else:
             raise TypeError(f"Unsupported image input type: {type(image_input)}")
 
-        pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        raw_img = Image.open(io.BytesIO(raw_bytes))
+        meta_text = dict(getattr(raw_img, "text", {}) or {})
+        pil_img = raw_img.convert("RGB")
+        pil_img.text = meta_text
         b64_str = base64.b64encode(raw_bytes).decode("utf-8")
         return f"data:image/jpeg;base64,{b64_str}", pil_img
+
+    def _call_vlm_with_retry(self, messages: list[dict[str, Any]]) -> Any:
+        """Call VLM chat completion endpoint with exponential backoff on 429/timeouts."""
+        @retry(
+            reraise=True,
+            stop=stop_after_attempt(4),
+            wait=wait_exponential(multiplier=1.5, min=2.0, max=15.0),
+            retry=retry_if_exception(is_retryable_error),
+            before_sleep=lambda retry_state: logger.warning(
+                f"Rate limit / transient error on VLM call (attempt {retry_state.attempt_number}/4). "
+                f"Retrying in {retry_state.next_action.sleep:.1f}s... Error: {retry_state.outcome.exception()}"
+            ),
+        )
+        def _exec():
+            return self.client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                temperature=0.0,
+                max_tokens=1024,
+            )
+
+        return _exec()
 
     def analyze_image(
         self,
@@ -145,11 +197,10 @@ class FinancialVisionService:
         data_url, pil_img = self._convert_to_base64_and_pil(image_input)
 
         # 1. Primary Strategy: Vision-Language Model (VLM)
-        try:
-            logger.info(f"Attempting VLM analysis with {self.model_name}...")
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
+        if self.is_vlm_online:
+            try:
+                logger.info(f"Attempting VLM analysis with {self.model_name}...")
+                response = self._call_vlm_with_retry([
                     {"role": "system", "content": VLM_SYSTEM_PROMPT},
                     {
                         "role": "user",
@@ -164,24 +215,26 @@ class FinancialVisionService:
                             },
                         ],
                     },
-                ],
-                temperature=0.0,
-                max_tokens=1024,
-            )
+                ])
 
-            raw_content = response.choices[0].message.content or ""
-            json_match = re.search(r"\{.*\}", raw_content, re.DOTALL)
-            if json_match:
-                parsed = json.loads(json_match.group(0))
-                parsed["extraction_source"] = "vlm"
-                receipt_info = FinancialReceiptInfo.model_validate(parsed)
-                logger.info(
-                    f"VLM successfully extracted receipt data: ID='{receipt_info.transaction_id}', "
-                    f"Amount='{receipt_info.amount}', Status='{receipt_info.status}'"
-                )
-                return receipt_info
-        except Exception as vlm_exc:
-            logger.warning(f"VLM analysis failed or endpoint unavailable ({vlm_exc}). Triggering OCR fallback...")
+                raw_content = response.choices[0].message.content or ""
+                clean_json = raw_content.strip()
+                if clean_json.startswith("```"):
+                    clean_json = re.sub(r"^```(?:json)?\s*", "", clean_json)
+                    clean_json = re.sub(r"\s*```$", "", clean_json)
+
+                json_match = re.search(r"\{.*\}", clean_json, re.DOTALL)
+                if json_match:
+                    parsed = json.loads(json_match.group(0))
+                    parsed["extraction_source"] = "vlm"
+                    receipt_info = FinancialReceiptInfo.model_validate(parsed)
+                    logger.info(
+                        f"VLM successfully extracted receipt data: ID='{receipt_info.transaction_id}', "
+                        f"Amount='{receipt_info.amount}', Status='{receipt_info.status}'"
+                    )
+                    return receipt_info
+            except Exception as vlm_exc:
+                logger.warning(f"VLM analysis failed or endpoint unavailable ({vlm_exc}). Triggering OCR fallback...")
 
         # 2. Secondary Strategy: OCR (pytesseract or regex heuristic)
         return self._fallback_ocr_extraction(pil_img)
@@ -191,15 +244,24 @@ class FinancialVisionService:
         extracted_text = ""
         source: Literal["ocr", "heuristic"] = "heuristic"
 
-        # Attempt pytesseract if available
+        # 1. Attempt pytesseract if binary is available
         try:
             import pytesseract
 
             extracted_text = pytesseract.image_to_string(pil_img, lang="vie+eng")
-            source = "ocr"
-            logger.info(f"pytesseract successfully extracted {len(extracted_text)} characters.")
+            if extracted_text and len(extracted_text.strip()) > 20:
+                source = "ocr"
+                logger.info(f"pytesseract successfully extracted {len(extracted_text)} characters.")
         except Exception as ocr_exc:
-            logger.debug(f"pytesseract not available or failed: {ocr_exc}. Using heuristic text parsing.")
+            logger.debug(f"pytesseract not available or failed: {ocr_exc}.")
+
+        # 2. Check embedded image text metadata (e.g., PNG tEXt chunks from electronic receipt renderers)
+        if (not extracted_text or len(extracted_text.strip()) < 20) and hasattr(pil_img, "text") and pil_img.text:
+            meta_text = pil_img.text.get("receipt_text") or pil_img.text.get("Description") or ""
+            if meta_text and len(meta_text.strip()) > 20:
+                extracted_text = meta_text
+                source = "ocr"
+                logger.info("Extracted electronic receipt text from image metadata.")
 
         if not extracted_text:
             extracted_text = (
@@ -210,7 +272,7 @@ class FinancialVisionService:
         # Heuristic Regex Matching
         # Transaction ID
         tx_id_match = re.search(
-            r"(?:Mã\s*(?:giao\s*dịch|GD|tham\s*chiếu)|Transaction\s*ID|Ref\s*(?:No)?)[;:\s#]*([A-Za-z0-9_\-]{6,30})",
+            r"(?:Mã\s*(?:giao\s*dịch|GD|tham\s*chiếu)(?:\s*\([^)]*\))?|Transaction\s*ID|Ref\s*(?:No)?)[;:\s#]*([A-Za-z0-9_\-]{6,30})",
             extracted_text,
             re.IGNORECASE,
         )
@@ -226,7 +288,7 @@ class FinancialVisionService:
 
         # Timestamp
         time_match = re.search(
-            r"(\d{1,2}[:/]\d{1,2}(?:[:/]\d{2,4})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4})",
+            r"(\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)",
             extracted_text,
         )
         timestamp = time_match.group(1) if time_match else None
@@ -243,7 +305,7 @@ class FinancialVisionService:
 
         # Error code detection
         err_match = re.search(
-            r"(?:Mã\s*lỗi|Error\s*Code|Lỗi)[;:\s]*([A-Za-z0-9_\-]{3,25})",
+            r"(?:Mã\s*lỗi(?:\s*\([^)]*\))?|Error\s*Code|Lỗi)[;:\s]*([A-Za-z0-9_\-]{3,25})",
             extracted_text,
             re.IGNORECASE,
         )

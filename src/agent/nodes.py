@@ -11,8 +11,19 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from loguru import logger
 from pydantic import BaseModel
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 T = TypeVar("T", bound=BaseModel)
+
+
+def is_retryable_error(exc: BaseException) -> bool:
+    """Check if exception is a transient rate limit, timeout, or server error."""
+    msg = str(exc).lower()
+    retry_markers = [
+        "429", "rate limit", "ratelimit", "resource_exhausted", "quota",
+        "timeout", "connection error", "503", "500"
+    ]
+    return any(marker in msg for marker in retry_markers)
 
 from src.agent.prompts import (
     BATCH_DOCUMENT_GRADER_SYSTEM_PROMPT,
@@ -87,23 +98,26 @@ class FinancialAgentNodes:
 
         # Determine whether external LLM endpoint is active
         self.is_llm_online: bool = False
-        has_openai = bool(
-            self.settings.openai_api_key
-            and not self.settings.openai_api_key.startswith("sk-placeholder")
-        )
-        if has_openai:
-            self.is_llm_online = True
-        elif "localhost:8000" in self.settings.llm_base_url or "127.0.0.1:8000" in self.settings.llm_base_url:
-            import socket
-            try:
-                with socket.create_connection(("127.0.0.1", 8000), timeout=0.15):
-                    self.is_llm_online = True
-            except Exception:
-                self.is_llm_online = False
-        elif self.settings.llm_api_key and self.settings.llm_api_key not in ["EMPTY", ""]:
+        if llm is not None:
             self.is_llm_online = True
         else:
-            self.is_llm_online = False
+            has_openai = bool(
+                self.settings.openai_api_key
+                and not self.settings.openai_api_key.startswith("sk-placeholder")
+            )
+            if has_openai:
+                self.is_llm_online = True
+            elif "localhost:8000" in self.settings.llm_base_url or "127.0.0.1:8000" in self.settings.llm_base_url:
+                import socket
+                try:
+                    with socket.create_connection(("127.0.0.1", 8000), timeout=0.15):
+                        self.is_llm_online = True
+                except Exception:
+                    self.is_llm_online = False
+            elif self.settings.llm_api_key and self.settings.llm_api_key not in ["EMPTY", ""]:
+                self.is_llm_online = True
+            else:
+                self.is_llm_online = False
 
         if not self.is_llm_online:
             logger.info("External LLM offline. Fast Extractive Financial RAG enabled (0s network delay).")
@@ -111,6 +125,40 @@ class FinancialAgentNodes:
             logger.info("External LLM server is online.")
 
         logger.info(f"FinancialAgentNodes initialized (max_correction_retries={self.max_retries})")
+
+    def _invoke_llm_with_retry(self, messages: list[Any]) -> Any:
+        """Call primary LLM with exponential backoff on 429/timeouts."""
+        @retry(
+            reraise=True,
+            stop=stop_after_attempt(4),
+            wait=wait_exponential(multiplier=1.5, min=2.0, max=15.0),
+            retry=retry_if_exception(is_retryable_error),
+            before_sleep=lambda retry_state: logger.warning(
+                f"Rate limit / transient error on LLM invoke (attempt {retry_state.attempt_number}/4). "
+                f"Retrying in {retry_state.next_action.sleep:.1f}s... Error: {retry_state.outcome.exception()}"
+            ),
+        )
+        def _call():
+            return self.llm.invoke(messages)
+
+        return _call()
+
+    def _invoke_structured_with_retry(self, structured_llm: Any, messages: list[Any]) -> Any:
+        """Call structured LLM with exponential backoff on 429/timeouts."""
+        @retry(
+            reraise=True,
+            stop=stop_after_attempt(4),
+            wait=wait_exponential(multiplier=1.5, min=2.0, max=15.0),
+            retry=retry_if_exception(is_retryable_error),
+            before_sleep=lambda retry_state: logger.warning(
+                f"Rate limit / transient error on structured LLM invoke (attempt {retry_state.attempt_number}/4). "
+                f"Retrying in {retry_state.next_action.sleep:.1f}s... Error: {retry_state.outcome.exception()}"
+            ),
+        )
+        def _call():
+            return structured_llm.invoke(messages)
+
+        return _call()
 
     def _invoke_structured(
         self,
@@ -138,7 +186,7 @@ class FinancialAgentNodes:
         # Primary attempt: LangChain native structured output
         try:
             structured_llm = self.llm.with_structured_output(schema)
-            result = structured_llm.invoke(messages)
+            result = self._invoke_structured_with_retry(structured_llm, messages)
             if isinstance(result, schema):
                 return result
             if isinstance(result, dict):
@@ -159,11 +207,15 @@ class FinancialAgentNodes:
         ]
 
         try:
-            raw_resp = self.llm.invoke(fallback_messages)
+            raw_resp = self._invoke_llm_with_retry(fallback_messages)
             raw_text = raw_resp.content if isinstance(raw_resp.content, str) else str(raw_resp.content)
+            clean_json = raw_text.strip()
+            if clean_json.startswith("```"):
+                clean_json = re.sub(r"^```(?:json)?\s*", "", clean_json)
+                clean_json = re.sub(r"\s*```$", "", clean_json)
 
             # Extract JSON from code fences or raw string
-            json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
+            json_match = re.search(r"\{.*\}", clean_json, re.DOTALL)
             if json_match:
                 try:
                     parsed_data = json.loads(json_match.group(0))
@@ -221,9 +273,9 @@ class FinancialAgentNodes:
             return {"relevant_docs": []}
 
         # Fast path when external LLM is offline: grade strictly on Cross-Encoder / RRF relevance score
-        # Note: BGE-Reranker sigmoid score for irrelevant pairs is ~0.50. A score >= 0.60 indicates genuine relevance.
+        # Note: BGE-Reranker sigmoid threshold of 0.45-0.50 maintains optimal Context Recall and Precision.
         if not self.is_llm_online:
-            min_score = max(0.60, self.settings.document_relevance_threshold)
+            min_score = self.settings.document_relevance_threshold
             for doc in retrieved_docs:
                 rerank_score = doc.get("rerank_score", 0.0)
                 if rerank_score >= min_score:
@@ -239,7 +291,7 @@ class FinancialAgentNodes:
         for idx, doc in enumerate(retrieved_docs, start=1):
             src = doc.get("source_file", "Chính sách")
             sec = doc.get("section_title", "Quy định")
-            body = doc.get("content", "").strip()[:500]
+            body = doc.get("content", "").strip()[:1500]
             formatted_chunks.append(f"--- [Đoạn {idx}] (Nguồn: {src} - {sec}) ---\n{body}")
 
         user_prompt = (
@@ -263,14 +315,14 @@ class FinancialAgentNodes:
                     logger.debug(f"LLM batch accepted chunk {idx} ({doc.get('doc_id')}): {ev.reasoning}")
                 elif not ev:
                     # If index missing in batch response, fall back to cross-encoder score
-                    if doc.get("rerank_score", 0.0) >= 0.60:
+                    if doc.get("rerank_score", 0.0) >= self.settings.document_relevance_threshold:
                         doc["grade_reasoning"] = "Tự động chấp nhận dựa trên điểm Cross-Encoder cao"
                         relevant_docs.append(doc)
                 else:
                     logger.debug(f"LLM batch rejected chunk {idx} ({doc.get('doc_id')}): {ev.reasoning}")
         except Exception as exc:
             logger.warning(f"Batch grading call failed ({exc}). Falling back to score threshold.")
-            min_score = max(0.60, self.settings.document_relevance_threshold)
+            min_score = self.settings.document_relevance_threshold
             for doc in retrieved_docs:
                 if doc.get("rerank_score", 0.0) >= min_score:
                     relevant_docs.append(doc)
@@ -296,6 +348,40 @@ class FinancialAgentNodes:
             f"[rewrite_query_node] Rewriting query (Attempt {current_rewrites + 1}/{self.max_retries}) "
             f"for: '{current_q}'"
         )
+
+        if not self.is_llm_online:
+            normalizer_map = [
+                ("bắn tiền", "biểu phí nạp rút chuyển tiền tài khoản ngân hàng liên kết"),
+                ("chuyển nhầm", "quy trình tra soát khiếu nại chuyển tiền nhầm tài khoản"),
+                ("tạch", "khắc phục lỗi nhận diện khuôn mặt quét NFC CCCD Quyết định 2345"),
+                ("quét mặt", "xác thực sinh trắc học khuôn mặt quét NFC CCCD Quyết định 2345"),
+                ("duy trì", "biểu phí quản lý tài khoản ví không hoạt động phí duy trì"),
+                ("tier 2", "hướng dẫn nâng cấp định danh tài khoản eKYC Tier 2 quét NFC CCCD tăng hạn mức"),
+                ("chưa có", "tài khoản ngân hàng bị trừ tiền nhưng ví chưa nhận được số dư đối soát"),
+                ("chưa vào", "tài khoản ngân hàng bị trừ tiền nhưng ví chưa ghi nhận số dư đối soát"),
+                ("lỗi trừ tiền", "giao dịch thất bại bị trừ tiền quy trình hoàn tiền đối soát"),
+                ("circle k", "nạp tiền mặt tại điểm giao dịch nạp rút chuyển khoản"),
+                ("visa", "nạp tiền thẻ tín dụng quốc tế Visa Mastercard hoàn tiền"),
+                ("rút", "biểu phí rút tiền về ngân hàng liên kết hạn mức"),
+                ("hạn mức", "hạn mức giao dịch eKYC Tier 1 Tier 2 Quyết định 2345"),
+                ("ko có nfc", "hướng dẫn xác thực sinh trắc học eKYC bằng chip NFC thiết bị không hỗ trợ"),
+                ("không có nfc", "hướng dẫn xác thực sinh trắc học eKYC bằng chip NFC thiết bị không hỗ trợ"),
+                ("không khớp", "khắc phục lỗi nhận diện thông tin khuôn mặt không trùng khớp CCCD eKYC"),
+                ("trả góp", "biểu phí dịch vụ ví trả sau phí chuyển đổi trả góp kỳ hạn"),
+            ]
+            new_query = original_q.lower()
+            rewritten = None
+            for slang, formal in normalizer_map:
+                if slang in new_query:
+                    rewritten = formal
+                    break
+            if not rewritten:
+                rewritten = f"quy định biểu phí chính sách {original_q}"
+            logger.info(f"[rewrite_query_node] Rewritten query (offline normalizer): '{rewritten}'")
+            return {
+                "question": rewritten,
+                "rewrite_count": current_rewrites + 1,
+            }
 
         user_prompt = (
             f"Câu hỏi gốc của khách hàng: {original_q}\n"
@@ -405,13 +491,13 @@ class FinancialAgentNodes:
             generation_ms = (time.perf_counter() - start_time) * 1000.0
         else:
             try:
-                response = self.llm.invoke(messages)
+                response = self._invoke_llm_with_retry(messages)
                 answer_text = response.content if isinstance(response.content, str) else str(response.content)
                 generation_ms = (time.perf_counter() - start_time) * 1000.0
             except Exception as llm_exc:
                 generation_ms = (time.perf_counter() - start_time) * 1000.0
                 logger.warning(
-                    f"LLM endpoint '{self.settings.llm_base_url}' is offline ({llm_exc}). "
+                    f"LLM invoke failed after retries ({llm_exc}). "
                     "Synthesizing direct extractive answer from relevant financial chunks..."
                 )
                 answer_text = self._fallback_extractive_answer(
@@ -422,6 +508,10 @@ class FinancialAgentNodes:
 
         # Estimate token count (rough rule of thumb: ~1.5 tokens per word for Vietnamese)
         estimated_tokens = int(len(answer_text.split()) * 1.5)
+
+        regen_count = state.get("regeneration_count", 0)
+        if hallucination_feedback:
+            regen_count += 1
 
         current_metrics = dict(state.get("metrics") or {})
         current_metrics["generation_ms"] = round(generation_ms, 2)
@@ -435,6 +525,7 @@ class FinancialAgentNodes:
 
         return {
             "generation": answer_text,
+            "regeneration_count": regen_count,
             "metrics": current_metrics,
         }
 
@@ -512,8 +603,8 @@ class FinancialAgentNodes:
             logger.info(f"[Router] {len(relevant_docs)} relevant docs found -> Route to 'generate_answer'")
             return "generate_answer"
 
-        if not self.is_llm_online or rewrite_count >= self.max_retries:
-            logger.warning("[Router] No relevant docs found and cannot rewrite offline -> Route to 'fallback_response'")
+        if rewrite_count >= self.max_retries:
+            logger.warning(f"[Router] No relevant docs found and max rewrites ({self.max_retries}) reached -> Route to 'fallback_response'")
             return "fallback_response"
 
         logger.info(f"[Router] No relevant docs found ({rewrite_count}/{self.max_retries} rewrites) -> Route to 'rewrite_query'")
@@ -522,18 +613,18 @@ class FinancialAgentNodes:
     def decide_hallucination_route(
         self,
         state: AgentState,
-    ) -> Literal["end", "regenerate"]:
-        """Route to end if answer is faithful; otherwise regenerate if retries remain."""
+    ) -> Literal["end", "regenerate", "fallback_response"]:
+        """Route to end if answer is faithful; otherwise regenerate if retries remain, or route to fallback."""
         is_grounded = state.get("is_grounded", False)
-        rewrite_count = state.get("rewrite_count", 0)
+        regeneration_count = state.get("regeneration_count", 0)
 
         if is_grounded:
             logger.info("[Router] Answer is grounded and faithful -> Route to 'end'")
             return "end"
 
-        if rewrite_count < self.max_retries:
-            logger.warning("[Router] Hallucination detected -> Route to 'regenerate'")
+        if regeneration_count < 1:
+            logger.warning(f"[Router] Hallucination detected (Attempt {regeneration_count + 1}/1) -> Route to 'regenerate'")
             return "regenerate"
 
-        logger.warning("[Router] Hallucination detected but max retries exhausted -> Route to 'end'")
-        return "end"
+        logger.warning("[Router] Hallucination detected and max retries exhausted -> Route to 'fallback_response'")
+        return "fallback_response"

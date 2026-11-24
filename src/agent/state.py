@@ -25,6 +25,9 @@ class AgentState(TypedDict):
     # Iteration counter for query rewrites to prevent infinite loops
     rewrite_count: int
 
+    # Iteration counter for answer regeneration on detected hallucination
+    regeneration_count: int
+
     # Final generated response text
     generation: str
 

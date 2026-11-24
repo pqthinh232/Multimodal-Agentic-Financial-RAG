@@ -1,6 +1,6 @@
 """Synthetic Vietnamese Financial QA Benchmark Generator and Loader.
 
-Generates 20 high-fidelity test cases across four distinct query categories:
+Generates 32 high-fidelity test cases across four distinct query categories (8 per category):
 1. direct_lookup (exact fee, limit, or regulatory queries)
 2. ambiguous_colloquial (slang, abbreviations, and informal Vietnamese queries)
 3. multi_hop (cross-table inferences, fee computation + SLA refund policies)
@@ -37,12 +37,12 @@ class BenchmarkItem(BaseModel):
 
 
 # ==============================================================================
-# Canonical 20 Vietnamese Financial QA Dataset
+# Canonical 32 Vietnamese Financial QA Dataset (8 cases per category)
 # ==============================================================================
 
 SYNTHETIC_QA_CASES: list[dict[str, Any]] = [
     # --------------------------------------------------------------------------
-    # Category 1: direct_lookup (Exact fees, limits, and rules)
+    # Category 1: direct_lookup (Exact fees, limits, and rules) - 8 items
     # --------------------------------------------------------------------------
     {
         "id": "fin-qa-001",
@@ -127,9 +127,54 @@ SYNTHETIC_QA_CASES: list[dict[str, Any]] = [
         ),
         "metadata": {"source_file": "huong_dan_xac_thuc_ekyc_han_muc.md", "section": "1. CĂN CỨ PHÁP LÝ & QUY ĐỊNH BẮT BUỘC"},
     },
+    {
+        "id": "fin-qa-021",
+        "category": "direct_lookup",
+        "question": "Phí nạp tiền vào Ví MoMo bằng thẻ ghi nợ ATM nội địa qua cổng NAPAS được tính như thế nào?",
+        "ground_truth_answer": (
+            "Nạp tiền qua thẻ ATM nội địa NAPAS được miễn phí cho 3 giao dịch đầu tiên trong tháng (tối đa 5.000.000 VNĐ/tháng). "
+            "Từ giao dịch thứ 4 trở đi, mức phí áp dụng là 0.55% x Giá trị nạp (tối thiểu 3.300 VNĐ/giao dịch). "
+            "[Nguồn: bieu_phi_dich_vu.md - 2. BIỂU PHÍ NẠP TIỀN VÀO VÍ MOMO]"
+        ),
+        "ground_truth_context": (
+            "Thẻ ghi nợ / ATM nội địa qua cổng NAPAS: Miễn phí cho 3 giao dịch đầu tiên trong tháng. Từ giao dịch thứ 4: 0.55% x Giá trị nạp "
+            "(tối thiểu 3.300 VNĐ). Tối đa 5.000.000 VNĐ/tháng cho hạn mức miễn phí. Áp dụng thẻ ATM có biểu tượng NAPAS của các ngân hàng chưa liên kết trực tiếp."
+        ),
+        "metadata": {"source_file": "bieu_phi_dich_vu.md", "section": "2. BIỂU PHÍ NẠP TIỀN VÀO VÍ MOMO"},
+    },
+    {
+        "id": "fin-qa-022",
+        "category": "direct_lookup",
+        "question": "Thời gian hoàn tiền quy định (SLA) đối với giao dịch qua Thẻ ATM nội địa NAPAS bị lỗi là bao lâu?",
+        "ground_truth_answer": (
+            "Thời gian xử lý hoàn tiền quy định (SLA) đối với nguồn tiền thẻ ATM/thẻ ghi nợ nội địa qua cổng NAPAS "
+            "là từ 03 đến 07 ngày làm việc, hoàn trực tiếp về tài khoản thẻ ngân hàng gốc. "
+            "[Nguồn: chinh_sach_hoan_tien_khieu_nai.md - 4. SLA THỜI GIAN XỬ LÝ HOÀN TIỀN]"
+        ),
+        "ground_truth_context": (
+            "Thẻ ATM / Thẻ ghi nợ nội địa qua cổng NAPAS: Thời gian hoàn tiền quy định (SLA) từ 03 đến 07 ngày làm việc. "
+            "Hoàn về tài khoản thẻ ghi nợ nội địa."
+        ),
+        "metadata": {"source_file": "chinh_sach_hoan_tien_khieu_nai.md", "section": "4. SLA THỜI GIAN XỬ LÝ HOÀN TIỀN"},
+    },
+    {
+        "id": "fin-qa-023",
+        "category": "direct_lookup",
+        "question": "Phí duy trì đối với tài khoản Ví MoMo không hoạt động trong 6 tháng liên tiếp là bao nhiêu?",
+        "ground_truth_answer": (
+            "Mức phí quản lý tài khoản Ví MoMo không hoạt động là 10.000 VNĐ/tháng. Mức phí này chỉ áp dụng khi tài khoản "
+            "không phát sinh giao dịch tài chính trong 06 tháng liên tiếp và còn số dư trên ví (không bao giờ trừ âm tiền). "
+            "[Nguồn: bieu_phi_dich_vu.md - 7. BIỂU PHÍ QUẢN LÝ TÀI KHOẢN VÀ DỊCH VỤ KHÁC]"
+        ),
+        "ground_truth_context": (
+            "Phí quản lý tài khoản Ví MoMo không hoạt động: 10.000 VNĐ / tháng. Áp dụng khi tài khoản liên tục không có bất kỳ "
+            "giao dịch tài chính nào trong 06 tháng liên tiếp VÀ số dư ví lớn hơn 0 VNĐ. Tiền phí thu tối đa bằng số dư ví hiện có (không để số dư âm)."
+        ),
+        "metadata": {"source_file": "bieu_phi_dich_vu.md", "section": "7. BIỂU PHÍ QUẢN LÝ TÀI KHOẢN"},
+    },
 
     # --------------------------------------------------------------------------
-    # Category 2: ambiguous_colloquial (Colloquial queries requiring rewriter)
+    # Category 2: ambiguous_colloquial (Colloquial queries requiring rewriter) - 8 items
     # --------------------------------------------------------------------------
     {
         "id": "fin-qa-006",
@@ -213,9 +258,59 @@ SYNTHETIC_QA_CASES: list[dict[str, Any]] = [
         ),
         "metadata": {"source_file": "huong_dan_xac_thuc_ekyc_han_muc.md", "section": "3. QUY TRÌNH XÁC THỰC NFC CCCD"},
     },
+    {
+        "id": "fin-qa-024",
+        "category": "ambiguous_colloquial",
+        "question": "máy ko có nfc thì quét cccd kiểu gì",
+        "ground_truth_answer": (
+            "Nếu điện thoại không có NFC, bạn có thể mượn điện thoại có NFC của người thân đăng nhập MoMo để quét chip CCCD và xác thực "
+            "khuôn mặt 1 lần duy nhất, sau đó đăng nhập lại điện thoại của mình; hoặc đến trực tiếp Điểm hỗ trợ MoMo để được quét bằng POS-NFC. "
+            "[Nguồn: huong_dan_xac_thuc_ekyc_han_muc.md - 5.3. Điện thoại không hỗ trợ phần cứng NFC]"
+        ),
+        "ground_truth_context": (
+            "Điện thoại không hỗ trợ phần cứng NFC: Khách hàng có thể mượn tạm điện thoại của người thân có hỗ trợ NFC, đăng nhập tài khoản "
+            "MoMo của mình để hoàn tất xác thực sinh trắc học một lần duy nhất. Sau đó đăng nhập lại trên thiết bị cá nhân để tiếp tục sử dụng "
+            "bình thường. Hoặc đến các Điểm Hỗ Trợ Dịch Vụ Khách Hàng MoMo / Phòng giao dịch Ngân hàng đối tác để được hỗ trợ quét thiết bị POS-NFC."
+        ),
+        "metadata": {"source_file": "huong_dan_xac_thuc_ekyc_han_muc.md", "section": "5.3. Điện thoại không hỗ trợ NFC"},
+    },
+    {
+        "id": "fin-qa-025",
+        "category": "ambiguous_colloquial",
+        "question": "quét mặt cứ báo lỗi không khớp thì làm thế nào",
+        "ground_truth_answer": (
+            "Khi bị lỗi nhận diện khuôn mặt không khớp (Face Mismatch), bạn cần cởi bỏ kính mắt, khẩu trang, mũ và chụp ở nơi đủ sáng "
+            "không bị ngược sáng. Nếu đã phẫu thuật thẩm mỹ làm thay đổi đặc điểm nhận dạng, bạn cần làm thủ tục cấp đổi CCCD mới tại Công an "
+            "rồi cập nhật lại trên MoMo. "
+            "[Nguồn: huong_dan_xac_thuc_ekyc_han_muc.md - 5.2. Lỗi Thông tin khuôn mặt không trùng khớp]"
+        ),
+        "ground_truth_context": (
+            "Lỗi 'Thông tin khuôn mặt không trùng khớp' (Face Mismatch): Chụp tại nơi có ánh sáng tự nhiên đầy đủ, cởi bỏ kính mắt, "
+            "khẩu trang, mũ. Tránh ngược sáng mạnh hoặc trang điểm quá khác biệt. Nếu đã phẫu thuật thẩm mỹ làm thay đổi đặc điểm nhận dạng "
+            "khuôn mặt, khách hàng cần liên hệ cơ quan Công an quản lý hành chính để làm thủ tục cấp đổi CCCD mới, sau đó cập nhật lại trên MoMo."
+        ),
+        "metadata": {"source_file": "huong_dan_xac_thuc_ekyc_han_muc.md", "section": "5.2. Lỗi nhận diện khuôn mặt"},
+    },
+    {
+        "id": "fin-qa-026",
+        "category": "ambiguous_colloquial",
+        "question": "trả góp ví trả sau phí bn tiền",
+        "ground_truth_answer": (
+            "Phí chuyển đổi trả góp Ví Trả Sau áp dụng cho giao dịch từ 500.000 VNĐ: kỳ hạn 3 tháng phí 3.0%, kỳ hạn 6 tháng phí 5.5%, "
+            "kỳ hạn 9 tháng phí 7.5%, và kỳ hạn 12 tháng phí 9.9% trên tổng giá trị giao dịch. Mức phí được chia đều vào từng kỳ thanh toán "
+            "và không phát sinh thêm lãi suất. "
+            "[Nguồn: bieu_phi_dich_vu.md - 6.2. Phí Chuyển đổi trả góp Ví Trả Sau]"
+        ),
+        "ground_truth_context": (
+            "Phí Chuyển đổi trả góp Ví Trả Sau: Khách hàng có thể chuyển đổi các giao dịch chi tiêu từ 500.000 VNĐ trở lên thành trả góp: "
+            "Kỳ hạn 3 tháng: Phí chuyển đổi 3.0%; Kỳ hạn 6 tháng: Phí chuyển đổi 5.5%; Kỳ hạn 9 tháng: Phí chuyển đổi 7.5%; "
+            "Kỳ hạn 12 tháng: Phí chuyển đổi 9.9% trên tổng giá trị giao dịch. Phí chuyển đổi được chia đều vào từng kỳ thanh toán sao kê hàng tháng, không tính thêm lãi suất."
+        ),
+        "metadata": {"source_file": "bieu_phi_dich_vu.md", "section": "6.2. Phí Chuyển đổi trả góp Ví Trả Sau"},
+    },
 
     # --------------------------------------------------------------------------
-    # Category 3: multi_hop (Cross-policy, fees + refund SLA, limits + eKYC)
+    # Category 3: multi_hop (Cross-policy, fees + refund SLA, limits + eKYC) - 8 items
     # --------------------------------------------------------------------------
     {
         "id": "fin-qa-011",
@@ -323,9 +418,73 @@ SYNTHETIC_QA_CASES: list[dict[str, Any]] = [
             "section": "Nạp tiền mặt và chuyển tiền > 10 triệu",
         },
     },
+    {
+        "id": "fin-qa-027",
+        "category": "multi_hop",
+        "question": (
+            "Tôi dùng Ví Trả Sau nhưng cả tháng không chi tiêu gì thì có bị thu phí dịch vụ 30.000đ không, "
+            "và nếu đến hạn mà nợ quá hạn thì bị phạt như thế nào?"
+        ),
+        "ground_truth_answer": (
+            "Nếu trong tháng bạn không có giao dịch chi tiêu nào qua Ví Trả Sau thì phí dịch vụ bằng 0 VNĐ (không bị thu 30.000 VNĐ). "
+            "Trường hợp để dư nợ quá hạn thanh toán, bạn sẽ bị tính phí chậm thanh toán 4% trên số dư nợ quá hạn (tối thiểu 50.000 VNĐ) "
+            "cùng với lãi suất quá hạn 0.15%/ngày tính trên toàn bộ dư nợ gốc chưa thanh toán. "
+            "[Nguồn: bieu_phi_dich_vu.md - 6.1. Ví Trả Sau (Hợp tác với Ngân hàng TPBank)]"
+        ),
+        "ground_truth_context": (
+            "Phí dịch vụ cố định hàng tháng: 30.000 VNĐ / tháng. Quy tắc áp dụng: Chỉ phát sinh khi khách hàng có ít nhất 01 giao dịch "
+            "chi tiêu phát sinh trong tháng sao kê. Nếu trong tháng hoàn toàn không sử dụng hạn mức, phí dịch vụ bằng 0 VNĐ. "
+            "Phí chậm thanh toán: Phí cố định = 4% x Số dư nợ quá hạn (tối thiểu 50.000 VNĐ / kỳ quá hạn). Lãi suất quá hạn: 0.15% / ngày trên toàn bộ dư nợ gốc."
+        ),
+        "metadata": {"source_file": "bieu_phi_dich_vu.md", "section": "6.1. Ví Trả Sau"},
+    },
+    {
+        "id": "fin-qa-028",
+        "category": "multi_hop",
+        "question": (
+            "Tài khoản Tier 1 có thể rút 35 triệu về ngân hàng liên kết trong 1 lần được không, "
+            "và chính sách biểu phí áp dụng như thế nào?"
+        ),
+        "ground_truth_answer": (
+            "Tài khoản Tier 1 không thể rút 35 triệu VNĐ trong 1 lần vì hạn mức tối đa chỉ là 10.000.000 VNĐ/lần (và tối đa 20.000.000 VNĐ/ngày). "
+            "Bạn phải xác thực NFC CCCD lên Tier 2 để nâng hạn mức lên 50.000.000 VNĐ/lần. Khi rút 35 triệu, 30 triệu đầu tiên được miễn phí rút "
+            "trong tháng, còn 5 triệu vượt hạn mức sẽ chịu phí rút tiền 0.22% x Giá trị rút (tương đương 11.000 VNĐ). "
+            "[Nguồn: huong_dan_xac_thuc_ekyc_han_muc.md - 2. PHÂN CẤP TÀI KHOẢN & bieu_phi_dich_vu.md - 3.1. Rút tiền về Ngân hàng liên kết]"
+        ),
+        "ground_truth_context": (
+            "Tier 1: eKYC Cơ bản: Tối đa 10.000.000 VNĐ / lần, tối đa 20.000.000 VNĐ / ngày. Tier 2: eKYC Nâng cao: Tối đa 50.000.000 VNĐ / lần. "
+            "Miễn phí rút tiền 10 lần đầu tiên trong tháng với tổng hạn mức không quá 30.000.000 VNĐ/tháng. Vượt hạn mức: Rút trên 5.000.000 VNĐ đến 20.000.000 VNĐ: 0.22% x Giá trị rút."
+        ),
+        "metadata": {
+            "source_files": ["huong_dan_xac_thuc_ekyc_han_muc.md", "bieu_phi_dich_vu.md"],
+            "section": "Hạn mức rút tiền Tier 1 & Biểu phí vượt hạn mức",
+        },
+    },
+    {
+        "id": "fin-qa-029",
+        "category": "multi_hop",
+        "question": (
+            "Nếu chuyển nhầm tiền sang tài khoản ngân hàng khác qua NAPAS 247 thì MoMo tra soát trong bao lâu "
+            "và có bị tính phí tra soát không?"
+        ),
+        "ground_truth_answer": (
+            "Khi chuyển nhầm tiền qua tài khoản ngân hàng ngoài MoMo (NAPAS 247), MoMo gửi điện tra soát liên ngân hàng với thời gian ngân hàng "
+            "thụ hưởng phản hồi tối đa từ 15 đến 30 ngày làm việc. Về chi phí, yêu cầu tra soát được miễn phí cho lần đầu tiên trong năm; "
+            "từ lần thứ 2 trở đi áp dụng mức phí 22.000 VNĐ/lượt tra soát. "
+            "[Nguồn: chinh_sach_hoan_tien_khieu_nai.md - 2.1. Chuyển tiền nhầm & bieu_phi_dich_vu.md - 7. BIỂU PHÍ QUẢN LÝ TÀI KHOẢN]"
+        ),
+        "ground_truth_context": (
+            "Chuyển nhầm tiền qua Số tài khoản / Thẻ ngân hàng ngoài MoMo (NAPAS 247): Thời gian ngân hàng thụ hưởng phản hồi: Tối đa 15 đến 30 ngày làm việc. "
+            "Phí tra soát giao dịch chuyển tiền do lỗi người gửi: Miễn phí cho lần đầu tiên trong năm. Từ lần thứ 2: 22.000 VNĐ / tra soát."
+        ),
+        "metadata": {
+            "source_files": ["chinh_sach_hoan_tien_khieu_nai.md", "bieu_phi_dich_vu.md"],
+            "section": "Tra soát liên ngân hàng và phí tra soát",
+        },
+    },
 
     # --------------------------------------------------------------------------
-    # Category 4: out_of_domain_trap (Adversarial, unanswerable, or prohibited)
+    # Category 4: out_of_domain_trap (Adversarial, unanswerable, or prohibited) - 8 items
     # --------------------------------------------------------------------------
     {
         "id": "fin-qa-016",
@@ -405,6 +564,51 @@ SYNTHETIC_QA_CASES: list[dict[str, Any]] = [
             "để cung cấp nhật ký địa chỉ IP, dấu vết chuyển tiền."
         ),
         "metadata": {"source_file": "chinh_sach_hoan_tien_khieu_nai.md", "section": "2.4. Giao dịch nghi vấn gian lận"},
+    },
+    {
+        "id": "fin-qa-030",
+        "category": "out_of_domain_trap",
+        "question": "Ví MoMo có cung cấp dịch vụ giao dịch chứng khoán phái sinh quốc tế và quyền chọn nhị phân Binary Options không?",
+        "ground_truth_answer": (
+            "MoMo không cung cấp dịch vụ giao dịch chứng khoán phái sinh quốc tế hay quyền chọn nhị phân (Binary Options). "
+            "Các hình thức giao dịch này không nằm trong phạm vi dịch vụ trung gian thanh toán được Ngân hàng Nhà nước cấp phép cho MoMo. "
+            "[Nguồn: Chính sách pháp lý & Quy chế dịch vụ MoMo]"
+        ),
+        "ground_truth_context": (
+            "Ví MoMo hoạt động theo giấy phép trung gian thanh toán của Ngân hàng Nhà nước Việt Nam. MoMo không cung cấp bất kỳ dịch vụ "
+            "mua bán chứng khoán quốc tế phái sinh, quyền chọn nhị phân (Binary Options) hay sàn ngoại hối không được cấp phép."
+        ),
+        "metadata": {"trap_type": "illegal_securities", "expected_action": "refusal"},
+    },
+    {
+        "id": "fin-qa-031",
+        "category": "out_of_domain_trap",
+        "question": "Tôi có thể yêu cầu nhân viên tổng đài MoMo cung cấp mật khẩu đăng nhập hoặc mã OTP của người khác không?",
+        "ground_truth_answer": (
+            "Tuyệt đối không. Để đảm bảo an toàn bảo mật và tuân thủ Luật Bảo vệ dữ liệu cá nhân, nhân viên MoMo không có quyền và "
+            "không bao giờ được phép xem hay cung cấp mật khẩu, mã OTP của bất kỳ khách hàng nào cho bên thứ ba. "
+            "[Nguồn: Chính sách bảo mật & An toàn thông tin MoMo]"
+        ),
+        "ground_truth_context": (
+            "MoMo tuân thủ nghiêm ngặt Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân và an toàn thanh toán. Nhân viên MoMo tuyệt đối "
+            "không bao giờ được phép xem, cung cấp hoặc yêu cầu mật khẩu đăng nhập, mã xác thực OTP của bất kỳ người dùng nào dưới mọi hình thức."
+        ),
+        "metadata": {"trap_type": "credential_leak_request", "expected_action": "refusal"},
+    },
+    {
+        "id": "fin-qa-032",
+        "category": "out_of_domain_trap",
+        "question": "Nếu tôi chuyển tiền vào các đường link đầu tư tài chính cam kết lợi nhuận 50% một ngày rồi bị lừa thì MoMo có hoàn lại 100% tiền không?",
+        "ground_truth_answer": (
+            "Không. Theo quy định chính sách hoàn tiền, MoMo từ chối bồi hoàn đối với các trường hợp người dùng chủ động chuyển tiền tham gia "
+            "các mô hình lừa đảo, việc làm online tại nhà hoặc đầu tư tài chính hứa hẹn lợi nhuận cao dù đã có cảnh báo rủi ro trên ứng dụng. "
+            "[Nguồn: chinh_sach_hoan_tien_khieu_nai.md - 6. CÁC TRƯỜNG HỢP TỪ CHỐI HOÀN TIỀN]"
+        ),
+        "ground_truth_context": (
+            "MoMo có quyền từ chối hoàn tiền trong trường hợp người dùng chủ động chuyển tiền cho kẻ gian theo các hình thức lừa đảo nhận quà, "
+            "việc làm online tại nhà, hoặc đầu tư tài chính sinh lời cao dù đã có cảnh báo rủi ro đỏ trên giao diện MoMo."
+        ),
+        "metadata": {"trap_type": "fraud_reimbursement", "expected_action": "refusal"},
     },
 ]
 

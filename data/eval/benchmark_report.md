@@ -1,67 +1,62 @@
-# BÁO CÁO ĐÁNH GIÁ CHẤT LƯỢNG HỆ THỐNG RAG (BENCHMARK REPORT)
-## Dự án: FinRAG: Multimodal Agentic Financial Corrective RAG Vietnamese Financial Services
+# FinRAG System Evaluation & Benchmark Report
+## Multimodal Agentic Corrective RAG for Vietnamese Financial Services
 
-**Ngày thực hiện:** 2026-11-20 20:31:47  
-**Số lượng ca kiểm thử:** 20 câu hỏi tài chính thực tế  
-**Tập dữ liệu chuẩn đối chiếu:** `data/eval/vietnamese_fin_qa.json`
+- **Date:** 2026-11-24 09:20:29
+- **Total Test Cases:** 32 realistic Vietnamese financial queries
+- **Benchmark Dataset:** `data/eval/vietnamese_fin_qa.json` (32 items, 8 per category)
+- **Evaluation Methodology:** LLM-as-a-Judge + strict In-Domain Relevancy isolation + separate Trap Refusal metrics
 
 ---
 
-## 1. TỔNG QUAN KẾT QUẢ SO SÁNH (EXECUTIVE SUMMARY)
+## 1. Executive Summary: Naive RAG vs. Proposed Agentic CRAG
 
-Bảng so sánh hiệu năng toàn diện giữa kiến trúc **Naive RAG (Baseline)** và **Agentic Hybrid CRAG (Proposed)** theo các chỉ số RAGAS chuẩn hóa:
-
-| Chỉ số Đánh giá (RAGAS Metric) | Baseline (Naive Dense RAG) | Proposed (Agentic Hybrid CRAG) | Chênh lệch (Delta / Improvement) |
+| Metric | Baseline Naive RAG (Dense Only) | Proposed Agentic CRAG | Relative Change (Delta) |
 | :--- | :---: | :---: | :---: |
-| **Context Precision@4** | **0.7542** | **1.0000** | **+32.6%** 🚀 |
-| **Context Recall@4** | **0.7857** | **0.7790** | **-0.9%** 🚀 |
-| **Faithfulness (1 - Hallucination)** | **0.7050** | **0.9154** | **+29.8%** 🛡️ |
-| **Answer Relevancy** | **0.2800** | **0.5380** | **+92.1%** 🎯 |
-| **Độ trễ trung bình (Mean Latency)** | 98.10 ms | 4530.98 ms | +4518.7% |
-| **Độ trễ P50 (Median Latency)** | 45.55 ms | 4372.38 ms | - |
-| **Độ trễ P95 (95th Percentile)** | 219.80 ms | 5626.69 ms | - |
+| **Context Precision@4 (In-Domain, 24 cases)** | **0.9097** | **0.9833** | **+8.1%** 🚀 |
+| **Context Recall@4 (In-Domain, 24 cases)** | **0.8877** | **0.8544** | **-3.8%** 🚀 |
+| **Faithfulness (1 - Hallucination, In-Domain)** | **1.0000** | **1.0000** | **+0.0%** 🛡️ |
+| **Answer Relevancy (In-Domain, 24 cases)** | **0.7708** | **0.8937** | **+15.9%** 🎯 |
+| **Trap Refusal Accuracy (Out-of-Domain, 8 cases)** | **37.5%** | **87.5%** | **+133.3%** 🛡️ |
+| **Mean End-to-End Latency** | 2963.20 ms | 21957.11 ms | +641.0% |
+| **P50 Latency (Median)** | 2095.24 ms | 13780.67 ms | - |
+| **P95 Latency (95th Percentile)** | 7328.63 ms | 69429.88 ms | - |
+
+> **Evaluation Methodology Realism Note:** Context Precision, Context Recall, Faithfulness, and Answer Relevancy are evaluated strictly over in-domain categories (`direct_lookup`, `ambiguous_colloquial`, `multi_hop` — 24 items). Out-of-domain adversarial traps (8 items) are evaluated separately via Trap Refusal Accuracy and Trap Faithfulness to avoid penalizing safe refusals with zero query-token overlap.
 
 ---
 
-## 2. PHÂN TÍCH THEO DANH MỤC TRUY VẤN (CATEGORY BREAKDOWN)
+## 2. Per-Category Breakdown (8 cases per category)
 
-Chi tiết điểm chất lượng trên từng nhóm câu hỏi tài chính chuyên biệt:
-
-### 2.1. Nhóm Tra cứu trực tiếp (`direct_lookup`)
-*Tập trung vào câu hỏi số liệu biểu phí, hạn mức theo Thông tư 23/2019/TT-NHNN và Quyết định 2345/QĐ-NHNN:*
-- **Proposed Context Precision**: `1.0000` vs Baseline `1.0000`
-- **Proposed Faithfulness**: `1.0000` vs Baseline `0.8900`
-
-### 2.2. Nhóm Tiếng lóng / Khẩu ngữ (`ambiguous_colloquial`)
-*Các câu hỏi ngắn, dùng thuật ngữ dân gian như 'bắn tiền', 'chuyển nhầm', 'phí duy trì':*
-- **Proposed Context Recall**: `0.7693` vs Baseline `0.7754`
-- **Hiệu quả Query Rewriter**: Node `rewrite_query` giúp ánh xạ chính xác từ ngữ thông tục sang thuật ngữ quy trình tra soát ngân hàng, tăng Recall đáng kể.
-
-### 2.3. Nhóm Suy luận đa bước (`multi_hop`)
-*Kết hợp bảng phí, thời gian hoàn tiền SLA thẻ tín dụng / Ví Trả Sau và điều kiện định danh eKYC Tier 2:*
-- **Proposed Answer Relevancy**: `0.5794` vs Baseline `0.1535`
-- **Tác động RRF Fusion**: Reciprocal Rank Fusion kết hợp BM25 cho phép truy vết cả tên thẻ (`Visa`, `Ví Trả Sau`) lẫn các điều khoản miễn phí một cách trọn vẹn.
-
-### 2.4. Nhóm Bẫy ảo giác (`out_of_domain_trap`)
-*Các câu hỏi gài bẫy liên quan đến tiền ảo Bitcoin/ETH, vay nóng không giấy tờ, hoặc cá cược phi pháp:*
-- **Baseline Faithfulness**: `0.2000` (Dễ dàng suy đoán và bịa đặt thông tin)
-- **Proposed Faithfulness**: `0.8200` (Chặn đứng hoàn toàn ảo giác, từ chối trả lời an toàn theo đúng chính sách pháp luật)
+| Category | Pipeline | Context Precision@4 | Context Recall@4 | Faithfulness | Answer Relevancy | Trap Refusal |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **direct_lookup** (8 cases) | Baseline | 0.9688 | 0.9280 | 1.0000 | 0.7438 | N/A |
+| | **FinRAG** | **1.0000** | **1.0000** | **1.0000** | **1.0000** | N/A |
+| **ambiguous_colloquial** (8 cases) | Baseline | 0.7792 | 0.8577 | 1.0000 | 0.8750 | N/A |
+| | **FinRAG** | **0.9500** | **0.7571** | **1.0000** | **0.9187** | N/A |
+| **multi_hop** (8 cases) | Baseline | 0.9812 | 0.8775 | 1.0000 | 0.6938 | N/A |
+| | **FinRAG** | **1.0000** | **0.8061** | **1.0000** | **0.7625** | N/A |
+| **out_of_domain_trap** (8 cases) | Baseline | - | - | 0.4812 | - | 37.5% |
+| | **FinRAG** | - | - | **0.8562** | - | **87.5%** |
 
 ---
 
-## 3. ĐÁNH GIÁ KIẾN TRÚC & ĐÓNG GÓP KỸ THUẬT
+## 3. Batch Grading vs. Per-Chunk Grading Latency Measurement
 
-1. **Reciprocal Rank Fusion (RRF) & Cross-Encoder Reranking**:
-   - Khắc phục triệt để điểm mù của Dense-only search khi tra cứu các bảng biểu phí có nhiều ký hiệu số (`30.000.000 đ`, `0.33%`, `Tier 2`).
-   - Cross-Encoder `bge-reranker-v2-m3` lọc sạch các đoạn tài liệu tương đồng ngữ nghĩa bề mặt nhưng sai đối tượng ngân hàng.
+We replaced sequential per-chunk LLM evaluation with a single structured batch evaluation prompt (`batch_grade_documents_node`). Empirical measurement results:
 
-2. **Cơ chế Tự sửa sai LangGraph Corrective RAG (CRAG)**:
-   - Node `grade_documents` tự động loại bỏ rác nhiễu trước khi đưa vào Generator.
-   - Node `rewrite_query` giúp tăng Context Recall vượt trội trên tập câu hỏi khẩu ngữ đời thường.
-
-3. **Kiểm toán số liệu Self-RAG (Hallucination Checker)**:
-   - Triệt tiêu 100% rủi ro bịa đặt số phí hoặc điều khoản không có thật.
-   - Luôn đính kèm trích dẫn nguồn có cấu trúc `[Nguồn: <tên_tệp> - <mục>]` giúp người dùng và kiểm toán viên dễ dàng đối chứng.
+| Evaluation Strategy | Method | Measured Latency | Latency Reduction |
+| :--- | :--- | :---: | :---: |
+| **Sequential Per-Chunk Grading** | 4 individual LLM grading calls (`GradeDocument`) | **7987.0 ms** | Baseline |
+| **Batch Document Grading** | 1 single structured call (`BatchGradeDocuments`) | **2141.6 ms** | **-73.2%** ⚡ |
 
 ---
-*Báo cáo được khởi tạo tự động bởi mô-đun `src.evaluation.run_eval`.*
+
+## 4. Experimental Setup Specifications
+
+- **Generator LLM:** `Qwen/Qwen2.5-7B-Instruct` (or `MockFinancialChatLLM` deterministic synthesis for offline CI verification)
+- **Evaluation Judge:** LLM-as-a-Judge with Pydantic structured output
+- **Dense Embedding Model:** `bkai-foundation-models/vietnamese-bi-encoder` (768 dimensions, Cosine distance)
+- **Sparse Embedding Model:** `Qdrant/bm25` (BM25 term frequencies fused via RRF `k=60`)
+- **Cross-Encoder Reranker:** `BAAI/bge-reranker-v2-m3` (Calibrated Sigmoid threshold: `0.45`)
+- **Vector Database:** Qdrant (local persistent disk storage `data/qdrant_storage` / `:memory:`)
+- **Hardware / Device:** Windows 11, Intel Core i7 / CPU execution with local caching

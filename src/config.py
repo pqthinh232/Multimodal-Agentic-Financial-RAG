@@ -11,7 +11,7 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -161,18 +161,60 @@ class Settings(BaseSettings):
     )
 
     # --- Multimodal: Vision-Language Model (VLM / OCR) ---
-    vlm_base_url: str = Field(
-        default="http://localhost:8000/v1",
+    vlm_base_url: Optional[str] = Field(
+        default=None,
         description="Base URL for OpenAI-compatible vision-language endpoint",
     )
-    vlm_api_key: str = Field(
-        default="EMPTY",
+    vlm_api_key: Optional[str] = Field(
+        default=None,
         description="API key for VLM endpoint",
     )
-    vlm_model_name: str = Field(
-        default="Qwen/Qwen2-VL-7B-Instruct",
+    vlm_model_name: Optional[str] = Field(
+        default=None,
         description="Vision model checkpoint for receipt and invoice analysis",
     )
+    ocr_engine: str = Field(
+        default="tesseract",
+        description="OCR engine identifier (tesseract, easyocr)",
+    )
+    ocr_languages: str = Field(
+        default="vie+eng",
+        description="Languages to extract via OCR",
+    )
+
+    # --- Evaluation & LLM-as-a-Judge ---
+    judge_base_url: Optional[str] = Field(
+        default=None,
+        description="Base URL for OpenAI-compatible LLM Judge endpoint",
+    )
+    judge_api_key: Optional[str] = Field(
+        default=None,
+        description="API key for LLM Judge endpoint",
+    )
+    judge_model: Optional[str] = Field(
+        default=None,
+        description="Model identifier for LLM Judge",
+    )
+    eval_sleep_sec: float = Field(
+        default=1.5,
+        description="Delay in seconds between evaluation LLM calls to prevent 429 rate limits",
+    )
+
+    def model_post_init(self, __context: Any) -> None:
+        """Resolve fallbacks for VLM and Judge settings to primary LLM configuration."""
+        if not self.vlm_base_url:
+            self.vlm_base_url = self.llm_base_url
+        if not self.vlm_api_key or self.vlm_api_key == "EMPTY":
+            self.vlm_api_key = self.llm_api_key
+        if not self.vlm_model_name:
+            self.vlm_model_name = self.llm_model_name
+
+        if not self.judge_base_url:
+            self.judge_base_url = self.llm_base_url
+        if not self.judge_api_key or self.judge_api_key == "EMPTY":
+            self.judge_api_key = self.llm_api_key
+        if not self.judge_model:
+            self.judge_model = self.llm_model_name
 
     # --- Observability (Langfuse) ---
     enable_langfuse: bool = Field(
@@ -194,8 +236,12 @@ class Settings(BaseSettings):
 
     # --- Corrective RAG (CRAG) Parameters ---
     document_relevance_threshold: float = Field(
-        default=0.65,
-        description="Threshold score determining whether retrieved document is relevant",
+        default=0.45,
+        description="Threshold score determining whether retrieved document is relevant (calibrated via ablation)",
+    )
+    rerank_score_threshold: float = Field(
+        default=0.45,
+        description="Calibrated Sigmoid cutoff threshold for cross-encoder reranker",
     )
     max_correction_retries: int = Field(
         default=2,

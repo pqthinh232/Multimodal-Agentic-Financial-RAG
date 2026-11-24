@@ -106,6 +106,7 @@ def build_financial_crag_graph(
         {
             "end": END,
             "regenerate": "generate_answer",
+            "fallback_response": "fallback_response",
         },
     )
 
@@ -158,6 +159,7 @@ class FinancialAgentEngine:
             "retrieved_docs": [],
             "relevant_docs": [],
             "rewrite_count": 0,
+            "regeneration_count": 0,
             "generation": "",
             "is_grounded": False,
             "is_useful": False,
